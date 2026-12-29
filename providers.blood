@@ -1,0 +1,129 @@
+/// Every provider a column can name.
+namespace fake_blood
+
+/// What may go in a provider's parentheses.
+@derive(Copy, Eq)
+pub enum Args { Nothing, Range, Decimals, Dates, Times, Count, Start, Bell, Choices, Text }
+
+pub struct Provider {
+    pub name: str
+    pub kind: Kind
+    pub args: Args = .Nothing
+    /// Defaults: a range in the kind's own units, or days from now for dates.
+    pub lo: i64 = 0
+    pub hi: i64 = 0
+    pub places: u64 = 0
+    pub usage: str = ""
+}
+
+pub const PROVIDERS: [Provider; 81] = [
+    Provider { name: "name", kind: .Name },
+    Provider { name: "first_name", kind: .FirstName },
+    Provider { name: "last_name", kind: .LastName },
+    Provider { name: "prefix", kind: .Prefix },
+    Provider { name: "gender", kind: .Gender },
+    Provider { name: "username", kind: .Username },
+    Provider { name: "email", kind: .Email },
+    Provider { name: "phone", kind: .Phone },
+    Provider { name: "ssn", kind: .Ssn },
+    Provider { name: "job", kind: .Job },
+    Provider { name: "age", kind: .Int, args: .Range, lo: 18, hi: 90, usage: "age(18,90)" },
+    Provider { name: "birthday", kind: .Date, args: .Dates, lo: -32850, hi: -6575 },
+    Provider { name: "blood_type", kind: .BloodType },
+    Provider { name: "street", kind: .Street },
+    Provider { name: "city", kind: .City },
+    Provider { name: "state", kind: .State },
+    Provider { name: "state_code", kind: .StateCode },
+    Provider { name: "zip", kind: .Zip },
+    Provider { name: "address", kind: .Address },
+    Provider { name: "country", kind: .Country },
+    Provider { name: "country_code", kind: .CountryCode },
+    Provider { name: "latitude", kind: .Fixed, lo: -90000000, hi: 90000000, places: 6 },
+    Provider { name: "longitude", kind: .Fixed, lo: -180000000, hi: 180000000, places: 6 },
+    Provider { name: "timezone", kind: .Timezone },
+    Provider { name: "company", kind: .Company },
+    Provider { name: "catch_phrase", kind: .CatchPhrase },
+    Provider { name: "department", kind: .Department },
+    Provider { name: "product", kind: .Product },
+    Provider { name: "category", kind: .Category },
+    Provider { name: "price", kind: .Fixed, args: .Decimals, lo: 100, hi: 50000, places: 2, usage: "price(1,500)" },
+    Provider { name: "amount", kind: .Fixed, args: .Decimals, lo: 100, hi: 1000000, places: 2, usage: "amount(1,10000)" },
+    Provider { name: "currency", kind: .Currency },
+    Provider { name: "card", kind: .Card },
+    Provider { name: "iban", kind: .Iban },
+    Provider { name: "domain", kind: .Domain },
+    Provider { name: "url", kind: .Url },
+    Provider { name: "slug", kind: .Slug },
+    Provider { name: "ipv4", kind: .Ipv4 },
+    Provider { name: "ipv6", kind: .Ipv6 },
+    Provider { name: "mac", kind: .Mac },
+    Provider { name: "user_agent", kind: .UserAgent },
+    Provider { name: "password", kind: .Password, args: .Count, hi: 16, usage: "password(16)" },
+    Provider { name: "http_status", kind: .HttpStatus },
+    Provider { name: "http_method", kind: .HttpMethod },
+    Provider { name: "uuid", kind: .Uuid },
+    Provider { name: "uuid7", kind: .Uuid7 },
+    Provider { name: "ulid", kind: .Ulid },
+    Provider { name: "nanoid", kind: .Nanoid, args: .Count, hi: 21, usage: "nanoid(21)" },
+    Provider { name: "hex", kind: .Hex, args: .Count, hi: 32, usage: "hex(32)" },
+    Provider { name: "code", kind: .Code },
+    Provider { name: "seq", kind: .Seq, args: .Start, lo: 1, usage: "seq(1)" },
+    Provider { name: "int", kind: .Int, args: .Range, lo: 0, hi: 9999, usage: "int(0,9999)" },
+    Provider { name: "float", kind: .Fixed, args: .Decimals, lo: 0, hi: 1000, places: 3, usage: "float(0,1,3)" },
+    Provider { name: "normal", kind: .Normal, args: .Bell, usage: "normal(0,1)" },
+    Provider { name: "percent", kind: .Int, lo: 0, hi: 100 },
+    Provider { name: "digit", kind: .Int, lo: 0, hi: 9 },
+    Provider { name: "bool", kind: .Bool },
+    Provider { name: "date", kind: .Date, args: .Dates, lo: -730, hi: 0, usage: "date(2024-01-01,2025-12-31)" },
+    Provider { name: "datetime", kind: .DateTime, args: .Times, lo: -730, hi: 0, usage: "datetime(2024-01-01,2025-12-31)" },
+    Provider { name: "time", kind: .Clock, lo: 0, hi: 86399 },
+    Provider { name: "unix", kind: .Int, args: .Times, lo: -730, hi: 0, usage: "unix(2024-01-01,2025-12-31)" },
+    Provider { name: "year", kind: .Int, args: .Range, lo: 1970, hi: 2025, usage: "year(1970,2025)" },
+    Provider { name: "month", kind: .Month },
+    Provider { name: "weekday", kind: .Weekday },
+    Provider { name: "word", kind: .Word },
+    Provider { name: "words", kind: .Words, args: .Count, hi: 3, usage: "words(3)" },
+    Provider { name: "sentence", kind: .Sentence },
+    Provider { name: "paragraph", kind: .Paragraph, args: .Count, hi: 4, usage: "paragraph(4)" },
+    Provider { name: "color", kind: .Color },
+    Provider { name: "hex_color", kind: .HexColor },
+    Provider { name: "emoji", kind: .Emoji },
+    Provider { name: "mime", kind: .Mime },
+    Provider { name: "filename", kind: .Filename },
+    Provider { name: "semver", kind: .Semver },
+    Provider { name: "enum", kind: .Enum, args: .Choices, usage: "enum(free=8|pro=2)" },
+    Provider { name: "pattern", kind: .Pattern, args: .Text, usage: "pattern('SKU-####-@@')" },
+    Provider { name: "const", kind: .Const, args: .Text, usage: "const('fixed')" },
+    Provider { name: "rating", kind: .Int, lo: 1, hi: 5 },
+    Provider { name: "quantity", kind: .Int, args: .Range, lo: 1, hi: 10, usage: "quantity(1,10)" },
+    Provider { name: "ref", kind: .Ref },
+    Provider { name: "null", kind: .Null },
+]
+
+/// A spec that works for `p`: its usage, or its bare name.
+pub fn example_spec(p: Provider) -> str { if p.usage.is_empty() { p.name.clone() } else { p.usage.clone() } }
+
+pub fn find_provider(name: str) -> Option<Provider> {
+    for p in PROVIDERS { if p.name == name && !(p.kind is .Ref | .Null) { return .Some(p.clone()) } }
+    .None
+}
+
+/// How many entries a kind picks from, when that is a fixed table.
+priv fn table_span(k: Kind) -> u64 {
+    match k {
+        .Country | .CountryCode => COUNTRY.len(),
+        .Currency => CURRENCY.len(),
+        .Timezone => TIMEZONE.len(),
+        .Month => 12,
+        .Weekday => 7,
+        .Job => JOB.len(),
+        .Department => DEPARTMENT.len(),
+        .Category => CATEGORY.len(),
+        .Color => COLOR.len(),
+        .Emoji => EMOJI.len(),
+        .Mime => MIME.len(),
+        .UserAgent => USER_AGENT.len(),
+        .Bool => 2,
+        _ => 0,
+    }
+}

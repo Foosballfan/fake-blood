@@ -1,0 +1,19 @@
+/// fake-blood as a library: `blood run library_example.main`.
+namespace library_example
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, fake_blood.SpecError } {
+    let f = fake_blood.Faker.new(42)
+    std.sys.Stdio.write_out("${f.name()}\n${f.email()}\n${f.uuid()}\n")?
+
+    // One person, whose details agree.
+    let who = f.person()
+    std.sys.Stdio.write_out("${who.name} <${who.email}>\n")?
+
+    // Anything the command line can write.
+    let price = f.value("price(5,20)")?
+    std.sys.Stdio.write_out("$price\n")?
+
+    // A table.
+    let plan = fake_blood.plan_columns("donors", "id:seq, name, blood_type", 3, fake_blood.Options { seed: 42 })?
+    std.sys.Stdio.write_out(fake_blood.plan_text(plan))?
+}

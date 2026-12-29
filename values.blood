@@ -1,0 +1,613 @@
+/// Turns `(plan, table, column, row)` into bytes, straight into the caller's buffer.
+namespace fake_blood
+
+priv const LOWER_HEX: [u8; 16] = b"0123456789abcdef"
+priv const BASE36: [u8; 36] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+priv const CROCKFORD: [u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+priv const URL_SAFE: [u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+/// No quotes, commas or backslashes, so a password never needs escaping.
+priv const PASSWORD: [u8; 64] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!#%*+-="
+priv const MILLION: [u64; 7] = [1, 10, 100, 1000, 10000, 100000, 1000000]
+
+@inline
+priv fn push_digits(mut out: std.bytes.Bytes, x: u64, n: u64) {
+    let v = x >> 8
+    for _ in 0..n {
+        out.push_byte('0' + (v % 10).to_u8())
+        v = v / 10
+    }
+}
+
+/// `#` becomes a digit, `@` a capital letter; everything else stays.
+priv fn push_pattern(mut out: std.bytes.Bytes, p: str, x: u64) {
+    let b: [u8] = p
+    for i in 0..b.len() {
+        let c = b[i]
+        if c == '#' { out.push_byte('0' + pick(more(x, i + 1), 10).to_u8()) }
+        else if c == '@' { out.push_byte('A' + pick(more(x, i + 1), 26).to_u8()) }
+        else { out.push_byte(c) }
+    }
+}
+
+/// `v` hundredths, thousandths and so on, written as a decimal with exactly `places` digits.
+@inline
+priv fn push_fixed(mut out: std.bytes.Bytes, v: i64, places: u64) {
+    if v < 0 { out.push_byte('-') }
+    let u = v.unsigned_abs()
+    let scale = MILLION[places]
+    out.push_u64(u / scale)
+    if places == 0 { return }
+    out.push_byte('.')
+    let rest = u % scale
+    let at = scale / 10
+    while at > 0 {
+        out.push_byte('0' + (rest / at % 10).to_u8())
+        at = at / 10
+    }
+}
+
+/// Eight lower-case hex digits of `v`, first digit in the lowest byte, worked out side by side.
+@inline
+@overflow(wrap)
+priv fn hex8(v: u64) -> u64 {
+    let x = v & 0xffffffff
+    x = (x | (x << 16)) & 0x0000ffff0000ffff
+    x = (x | (x << 8)) & 0x00ff00ff00ff00ff
+    x = (x | (x << 4)) & 0x0f0f0f0f0f0f0f0f
+    // Bytes above 9 carry into bit 4 when 6 is added; those need 'a' - '9' - 1 = 39 more.
+    let letters = ((x + 0x0606060606060606) >> 4) & 0x0101010101010101
+    (x + 0x3030303030303030 + letters * 39).swap_bytes()
+}
+
+priv fn push_uuid(mut out: std.bytes.Bytes, hi: u64, lo: u64) {
+    let b = hex8(hi)
+    let c = hex8(lo >> 32)
+    out.push_u64_le(hex8(hi >> 32))
+    out.push_byte('-')
+    out.push_u32_le((b & 0xffffffff).to_u32())
+    out.push_byte('-')
+    out.push_u32_le((b >> 32).to_u32())
+    out.push_byte('-')
+    out.push_u32_le((c & 0xffffffff).to_u32())
+    out.push_byte('-')
+    out.push_u32_le((c >> 32).to_u32())
+    out.push_u64_le(hex8(lo))
+}
+
+priv fn push_lower(mut out: std.bytes.Bytes, s: str) {
+    let b: [u8] = s
+    for c in b { out.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c }) }
+}
+
+/// Makes the ASCII letter at `at` a capital.
+priv fn capitalize(mut out: std.bytes.Bytes, at: u64) {
+    let c = out.byte(at)
+    if c >= 'a' && c <= 'z' { out.set(at, c - 32) }
+}
+
+priv fn push_words(mut out: std.bytes.Bytes, x: u64, n: u64, gap: u8) {
+    for i in 0..n {
+        if i > 0 { out.push_byte(gap) }
+        out.push_str(WORD[pick(more(x, i + 1), 113)])
+    }
+}
+
+priv fn push_sentence(mut out: std.bytes.Bytes, x: u64) {
+    let at = out.len()
+    push_words(mut out, x, 5 + pick(x, 8), ' ')
+    capitalize(mut out, at)
+    out.push_byte('.')
+}
+
+// People. One set of bits per row describes one person, so every column about them agrees.
+
+@inline
+priv fn is_female(who: u64) -> bool { who & 1 == 0 }
+
+@inline
+priv fn push_first(mut out: std.bytes.Bytes, l: Locale, who: u64) {
+    if is_female(who) { push_female(mut out, l, who) } else { push_male(mut out, l, who) }
+}
+
+@inline
+priv fn push_first_latin(mut out: std.bytes.Bytes, l: Locale, who: u64) {
+    if is_female(who) { push_female_latin(mut out, l, who) } else { push_male_latin(mut out, l, who) }
+}
+
+priv fn push_name(mut out: std.bytes.Bytes, l: Locale, who: u64) {
+    if l == .JaJp {
+        push_last(mut out, l, more(who, 1))
+        out.push_byte(' ')
+        push_first(mut out, l, who)
+    } else {
+        push_first(mut out, l, who)
+        out.push_byte(' ')
+        push_last(mut out, l, more(who, 1))
+    }
+}
+
+/// The part before the `@`. A unique one ends in its row number, which no name can imitate because
+/// names hold no digits.
+priv fn push_handle(mut out: std.bytes.Bytes, l: Locale, who: u64, unique: bool, row: u64) {
+    let x = more(who, 2)
+    let at = out.len()
+    push_first_latin(mut out, l, who)
+    let style = x & 3
+    if style == 0 { out.truncate(at + 1) }
+    else if style == 1 { out.push_byte('_') }
+    else { out.push_byte('.') }
+    push_last_latin(mut out, l, more(who, 1))
+    if unique { out.push_u64(row + 1) }
+    else if x & 4 == 0 { out.push_u64(pick(x, 100)) }
+}
+
+priv fn push_email_domain(mut out: std.bytes.Bytes, who: u64) {
+    let d = pick(more(who, 3), 3)
+    if d == 0 { out.push_str("@example.com") }
+    else if d == 1 { out.push_str("@example.org") }
+    else { out.push_str("@example.net") }
+}
+
+priv fn push_phone(mut out: std.bytes.Bytes, l: Locale, x: u64) {
+    match l {
+        // 555-0100 to 555-0199 are kept for fiction in every area code.
+        .EnUs => {
+            out.push_byte('(')
+            out.push_u64(201 + pick(x, 780))
+            out.push_str(") 555-01")
+            push_digits(mut out, more(x, 1), 2)
+        }
+        // Ofcom keeps 07700 900000 to 900999 for drama.
+        .EnGb => {
+            out.push_str("07700 900")
+            push_digits(mut out, x, 3)
+        }
+        .DeDe => push_pattern(mut out, "0171 39200##", x),
+        .FrFr => push_pattern(mut out, "06 39 98 ## ##", x),
+        .EsEs => push_pattern(mut out, "6## ## ## ##", x),
+        .JaJp => push_pattern(mut out, "090-####-####", x),
+    }
+}
+
+priv fn push_street(mut out: std.bytes.Bytes, l: Locale, x: u64) {
+    let number = 1 + pick(more(x, 1), if l == .EnUs { 9899 } else { 180 })
+    let kind = pick(more(x, 2), 10)
+    match l {
+        .EnUs | .EnGb => {
+            out.push_u64(number)
+            out.push_byte(' ')
+            push_street_name(mut out, l, x)
+            out.push_byte(' ')
+            if l == .EnUs { out.push_str(STREET_TYPE[kind]) } else { out.push_str(GB_STREET_TYPE[kind]) }
+        }
+        .FrFr => {
+            out.push_u64(number)
+            out.push_byte(' ')
+            push_street_name(mut out, l, x)
+        }
+        .DeDe | .EsEs => {
+            push_street_name(mut out, l, x)
+            out.push_byte(' ')
+            out.push_u64(number)
+        }
+        .JaJp => {
+            push_street_name(mut out, l, x)
+            out.push_u64(1 + kind)
+            out.push_byte('-')
+            out.push_u64(1 + pick(more(x, 3), 30))
+            out.push_byte('-')
+            out.push_u64(1 + pick(more(x, 4), 20))
+        }
+    }
+}
+
+priv fn push_address(mut out: std.bytes.Bytes, l: Locale, place: u64, x: u64) {
+    match l {
+        .EnUs => {
+            push_street(mut out, l, x)
+            out.push_str(", ")
+            push_city(mut out, l, place)
+            out.push_str(", ")
+            push_state_code(mut out, l, place)
+            out.push_byte(' ')
+            push_zip(mut out, l, place, more(place, 1))
+        }
+        .EnGb => {
+            push_street(mut out, l, x)
+            out.push_str(", ")
+            push_city(mut out, l, place)
+            out.push_byte(' ')
+            push_zip(mut out, l, place, more(place, 1))
+        }
+        .JaJp => {
+            out.push_str("〒")
+            push_zip(mut out, l, place, more(place, 1))
+            out.push_byte(' ')
+            push_state(mut out, l, place)
+            push_city(mut out, l, place)
+            push_street(mut out, l, x)
+        }
+        .DeDe | .FrFr | .EsEs => {
+            push_street(mut out, l, x)
+            out.push_str(", ")
+            push_zip(mut out, l, place, more(place, 1))
+            out.push_byte(' ')
+            push_city(mut out, l, place)
+        }
+    }
+}
+
+// Money and identity.
+
+/// 16 digits in a Visa or Mastercard range, the last one chosen by Luhn's rule.
+priv fn push_card(mut out: std.bytes.Bytes, x: u64) {
+    let at = out.len()
+    if x & 1 == 0 { out.push_byte('4'); push_digits(mut out, x, 14) }
+    else { out.push_byte('5'); out.push_byte('1' + pick(x, 5).to_u8()); push_digits(mut out, more(x, 1), 13) }
+    let sum: u64 = 0
+    for i in 0..15 {
+        let d = (out.byte(at + i) - '0').to_u64()
+        // Counting from the right, with the check digit first, the even places here double.
+        sum += if i % 2 == 0 { if d > 4 { d * 2 - 9 } else { d * 2 } } else { d }
+    }
+    out.push_byte('0' + ((10 - sum % 10) % 10).to_u8())
+}
+
+/// A British IBAN for `en_GB`, a German one otherwise, with its ISO 7064 check digits.
+priv fn push_iban(mut out: std.bytes.Bytes, l: Locale, x: u64) {
+    let at = out.len()
+    if l == .EnGb {
+        out.push_str("GB00")
+        push_pattern(mut out, "@@@@##############", x)
+    } else {
+        out.push_str("DE00")
+        push_pattern(mut out, "##################", x)
+    }
+    let m: u64 = 0
+    let n = out.len() - at
+    for i in 0..n {
+        let c = out.byte(at + (i + 4) % n)
+        m = if c >= 'A' { (m * 100 + (c - 'A').to_u64() + 10) % 97 } else { (m * 10 + (c - '0').to_u64()) % 97 }
+    }
+    let check = 98 - m
+    out.set(at + 2, '0' + (check / 10).to_u8())
+    out.set(at + 3, '0' + (check % 10).to_u8())
+}
+
+/// ABO and Rh frequencies in the United States, in tenths of a percent.
+priv fn blood_type(x: u64) -> view str {
+    let r = pick(x, 1000)
+    if r < 374 { return "O+" }
+    if r < 731 { return "A+" }
+    if r < 816 { return "B+" }
+    if r < 882 { return "O-" }
+    if r < 945 { return "A-" }
+    if r < 979 { return "AB+" }
+    if r < 994 { return "B-" }
+    "AB-"
+}
+
+// Codes and identifiers.
+
+/// `n` base-36 digits of `v`, with a dash in the middle of six.
+priv fn push_code(mut out: std.bytes.Bytes, v: u64, n: u64, dash: bool) {
+    let at: u64 = 1
+    for _ in 1..n { at *= 36 }
+    for i in 0..n {
+        if dash && i == 3 { out.push_byte('-') }
+        out.push_byte(BASE36[v / at % 36])
+        at = at / 36
+    }
+}
+
+/// Digits a code has room for, and whether its dash fits too.
+@inline
+priv fn code_shape(max_len: u64) -> (u64, bool) {
+    if max_len == 0 || max_len > 6 { (6, true) } else { (max_len, false) }
+}
+
+@inline
+priv fn unix_ms(now: i64, row: u64) -> u64 { (std.num.max(now, 0) * 86400000).to_u64() + row }
+
+/// The entry of a finite kind that `row` takes, counting from 0.
+@inline
+priv fn index_at(c: Column, span: u64, key: u64, row: u64, x: u64) -> u64 {
+    match c.mode {
+        .Free => pick(x, span),
+        .Unique => permute(row, span, key),
+        .PairFirst { other, key: k } => permute(row, span * other, k) / other,
+        .PairSecond { first, key: k } => permute(row, span * first, k) % span,
+        .StripeKey => permute(row % span, span, key),
+        .StripeLine { keys } => row / keys,
+    }
+}
+
+priv fn choice_at(c: Column, row: u64, x: u64) -> u64 {
+    if c.mode != .Free || c.weights.is_empty() { return index_at(c, c.choices.len(), c.key, row, x) }
+    let r = pick(x, c.weights[c.weights.len() - 1])
+    for i in 0..c.weights.len() { if r < c.weights[i] { return i } }
+    0
+}
+
+/// Whether the null rate alone makes this row null.
+@inline
+priv fn is_null(c: Column, row: u64) -> bool {
+    c.nulls_per_million > 0 && pick(more(bits_at(c.key, row), 99), 1000000) < c.nulls_per_million
+}
+
+priv fn cell_is_null(p: Plan, t: u64, i: u64, row: u64) -> bool {
+    let c: view Column = p.tables[t].columns[i]
+    if c.kind == .Null || is_null(c, row) { return true }
+    if c.kind != .Ref { return false }
+    // The first row of a tree has nobody to point at.
+    if c.parent == t && row == p.tables[t].start && c.lo == 1 { return true }
+    cell_is_null(p, c.parent, c.parent_column, parent_row(p, t, i, row))
+}
+
+/// The parent row a foreign key points at. Its value is then recomputed, never looked up.
+priv fn parent_row(p: Plan, t: u64, i: u64, row: u64) -> u64 {
+    let c: view Column = p.tables[t].columns[i]
+    let start = p.tables[c.parent].start
+    if c.parent == t {
+        let before = row - start
+        if before == 0 { return row }
+        return if c.mode == .Unique { row - 1 } else { start + pick(bits_at(c.key, row), before) }
+    }
+    start + index_at(c, p.tables[c.parent].rows, c.key, row, bits_at(c.key, row))
+}
+
+priv fn cell_shape(p: Plan, t: u64, i: u64) -> Shape {
+    let c: view Column = p.tables[t].columns[i]
+    if c.kind == .Ref { cell_shape(p, c.parent, c.parent_column) } else { shape_of(c.kind) }
+}
+
+/// Cuts what was written since `at` to `max` characters, never through the middle of one.
+priv fn cut(mut out: std.bytes.Bytes, at: u64, max: u64) {
+    if out.len() - at <= max { return }
+    let seen: u64 = 0
+    for i in at..out.len() {
+        if out.byte(i) & 0xc0 != 0x80 {
+            if seen == max {
+                out.truncate(i)
+                return
+            }
+            seen += 1
+        }
+    }
+}
+
+priv fn digits_in(n: u64) -> u64 {
+    let d: u64 = 1
+    let v = n
+    while v >= 10 {
+        v = v / 10
+        d += 1
+    }
+    d
+}
+
+/// Writes one cell's value with no quoting. Null cells are the caller's business.
+priv fn push_cell(mut out: std.bytes.Bytes, p: Plan, t: u64, i: u64, row: u64) {
+    let table: view Table = p.tables[t]
+    let c: view Column = table.columns[i]
+    if c.kind == .Ref {
+        push_cell(mut out, p, c.parent, c.parent_column, parent_row(p, t, i, row))
+        return
+    }
+    let at = out.len()
+    push_value(mut out, table, c, p.options, row)
+    // Finite kinds are unique by permutation and handles by their row number. The rest get the row
+    // number appended, after the last dash, where only another row number could collide with it.
+    if c.mode == .Unique && c.span == 0 && !(c.kind is .Email | .Username | .Uuid | .Uuid7 | .Ulid | .Nanoid | .Seq | .Code) {
+        if c.max_len > 0 { cut(mut out, at, c.max_len - digits_in(row + 1) - 1) }
+        out.push_byte('-')
+        out.push_u64(row + 1)
+    } else if c.max_len > 0 && out.len() - at > c.max_len {
+        if c.kind == .Email {
+            out.truncate(at)
+            out.push_byte('u')
+            out.push_u64(row + 1)
+            out.push_str("@example.com")
+        }
+        else if c.kind == .Username && c.mode == .Unique {
+            out.truncate(at)
+            out.push_byte('u')
+            out.push_u64(row + 1)
+        }
+        else { cut(mut out, at, c.max_len) }
+    }
+}
+
+priv fn push_value(mut out: std.bytes.Bytes, table: Table, c: Column, o: Options, row: u64) {
+    let l = o.locale
+    let x = bits_at(c.key, row)
+    match c.kind {
+        .Seq => out.push_i64(c.lo + row.to_i64()),
+        .Int => out.push_i64(c.lo + index_at(c, c.span, c.key, row, x).to_i64()),
+        .Fixed => push_fixed(mut out, c.lo + index_at(c, c.span, c.key, row, x).to_i64(), c.places),
+        .Uuid => push_uuid(mut out, (x & 0xffffffffffff0fff) | 0x4000, (more(x, 1) & std.uuid.LOW_BITS) | std.uuid.VARIANT),
+        .Name => push_name(mut out, l, bits_at(table.person_key, row)),
+        .FirstName => push_first(mut out, l, bits_at(table.person_key, row)),
+        .LastName => push_last(mut out, l, more(bits_at(table.person_key, row), 1)),
+        .Gender => out.push_str(if is_female(bits_at(table.person_key, row)) { "female" } else { "male" }),
+        .Prefix => {
+            if pick(x, 12) == 0 { out.push_str("Dr.") }
+            else { out.push_str(if is_female(bits_at(table.person_key, row)) { "Ms." } else { "Mr." }) }
+        }
+        .Username => push_handle(mut out, l, bits_at(table.person_key, row), c.mode == .Unique, row),
+        .Email => {
+            let who = bits_at(table.person_key, row)
+            push_handle(mut out, l, who, c.mode == .Unique, row)
+            push_email_domain(mut out, who)
+        }
+        .City => push_city(mut out, l, bits_at(table.place_key, row)),
+        .State => push_state(mut out, l, bits_at(table.place_key, row)),
+        .StateCode => push_state_code(mut out, l, bits_at(table.place_key, row)),
+        .Zip => {
+            let place = bits_at(table.place_key, row)
+            push_zip(mut out, l, place, more(place, 1))
+        }
+        .Street => push_street(mut out, l, x),
+        .Address => push_address(mut out, l, bits_at(table.place_key, row), x),
+        .Country => out.push_str(COUNTRY[index_at(c, 90, table.country_key, row, bits_at(table.country_key, row))]),
+        .CountryCode => out.push_str(COUNTRY_CODE[index_at(c, 90, table.country_key, row, bits_at(table.country_key, row))]),
+        .Date => push_date(mut out, c.lo + index_at(c, c.span, c.key, row, x).to_i64()),
+        .DateTime => {
+            let s = c.lo + index_at(c, c.span, c.key, row, x).to_i64()
+            let clock = (s % 86400 + 86400) % 86400
+            push_date(mut out, (s - clock) / 86400)
+            out.push_byte(' ')
+            push_clock(mut out, clock.to_u64())
+        }
+        .Clock => push_clock(mut out, (c.lo + index_at(c, c.span, c.key, row, x).to_i64()).to_u64()),
+        .Bool => out.push_str(if index_at(c, 2, c.key, row, x) == 1 { "true" } else { "false" }),
+        .Enum => out.push_str(c.choices[choice_at(c, row, x)]),
+        .Const => out.push_str(c.text),
+        .Pattern => push_pattern(mut out, c.text, x),
+        .Phone => push_phone(mut out, l, x),
+        .Card => push_card(mut out, x),
+        .Iban => push_iban(mut out, l, x),
+        .Ssn => {
+            out.push_str("666-")
+            push_two(mut out, 1 + pick(x, 99))
+            out.push_byte('-')
+            let n = 1 + pick(more(x, 1), 9999)
+            push_two(mut out, n / 100)
+            push_two(mut out, n % 100)
+        }
+        .Company => {
+            out.push_str(FIRM_A[pick(x, 36)])
+            out.push_byte(' ')
+            out.push_str(FIRM_B[pick(more(x, 1), 20)])
+            out.push_byte(' ')
+            push_firm_suffix(mut out, l, more(x, 2))
+        }
+        .CatchPhrase => {
+            out.push_str(PITCH_A[pick(x, 30)])
+            out.push_byte(' ')
+            out.push_str(PITCH_B[pick(more(x, 1), 30)])
+            out.push_byte(' ')
+            out.push_str(PITCH_C[pick(more(x, 2), 30)])
+        }
+        .Product => {
+            out.push_str(PRODUCT_A[pick(x, 16)])
+            out.push_byte(' ')
+            out.push_str(PRODUCT_B[pick(more(x, 1), 14)])
+            out.push_byte(' ')
+            out.push_str(PRODUCT_C[pick(more(x, 2), 20)])
+        }
+        .Job => out.push_str(JOB[index_at(c, c.span, c.key, row, x)]),
+        .Department => out.push_str(DEPARTMENT[index_at(c, c.span, c.key, row, x)]),
+        .Category => out.push_str(CATEGORY[index_at(c, c.span, c.key, row, x)]),
+        .Currency => out.push_str(CURRENCY[index_at(c, c.span, c.key, row, x)]),
+        .Timezone => out.push_str(TIMEZONE[index_at(c, c.span, c.key, row, x)]),
+        .Month => out.push_str(MONTH[index_at(c, c.span, c.key, row, x)]),
+        .Weekday => out.push_str(WEEKDAY[index_at(c, c.span, c.key, row, x)]),
+        .Color => out.push_str(COLOR[index_at(c, c.span, c.key, row, x)]),
+        .Emoji => out.push_str(EMOJI[index_at(c, c.span, c.key, row, x)]),
+        .Mime => out.push_str(MIME[index_at(c, c.span, c.key, row, x)]),
+        .UserAgent => out.push_str(USER_AGENT[index_at(c, c.span, c.key, row, x)]),
+        .BloodType => out.push_str(blood_type(x)),
+        .Password => { for i in 0..c.span { out.push_byte(PASSWORD[more(x, i) >> 58]) } }
+        .Nanoid => { for i in 0..c.span { out.push_byte(URL_SAFE[more(x, i) >> 58]) } }
+        .Hex => { for i in 0..c.span { out.push_byte(LOWER_HEX[more(x, i) >> 60]) } }
+        .Code => {
+            let (n, dash) = code_shape(c.max_len)
+            let span: u64 = 1
+            for _ in 0..n { span *= 36 }
+            push_code(mut out, index_at(c, span, c.key, row, x), n, dash)
+        }
+        .Uuid7 => {
+            let hi = (unix_ms(o.now, row) << 16) | 0x7000 | (x >> 52)
+            push_uuid(mut out, hi, (more(x, 1) & std.uuid.LOW_BITS) | std.uuid.VARIANT)
+        }
+        .Ulid => {
+            let ms = unix_ms(o.now, row)
+            for i in 0..10 { out.push_byte(CROCKFORD[(ms >> (45 - i * 5)) & 31]) }
+            for i in 0..16 { out.push_byte(CROCKFORD[more(x, i) >> 59]) }
+        }
+        .Domain => {
+            push_lower(mut out, FIRM_A[pick(x, 36)])
+            push_lower(mut out, FIRM_B[pick(more(x, 1), 20)])
+            out.push_str(".example")
+        }
+        .Url => {
+            out.push_str("https://www.")
+            push_lower(mut out, FIRM_A[pick(x, 36)])
+            push_lower(mut out, FIRM_B[pick(more(x, 1), 20)])
+            out.push_str(".example/")
+            push_words(mut out, more(x, 2), 2, '-')
+        }
+        .Slug => push_words(mut out, x, 3, '-'),
+        .Ipv4 => {
+            out.push_u64(1 + pick(x, 223))
+            for i in 1..4 {
+                out.push_byte('.')
+                out.push_u64(pick(more(x, i), 256))
+            }
+        }
+        .Ipv6 => {
+            // 2001:db8::/32 is kept for documentation (RFC 3849).
+            out.push_str("2001:db8")
+            for i in 0..6 {
+                out.push_byte(':')
+                out.push_hex(more(x, i) >> 48, 4, .Lower)
+            }
+        }
+        .Mac => {
+            // The second-lowest bit of the first byte marks a locally administered address.
+            for i in 0..6 {
+                if i > 0 { out.push_byte(':') }
+                let b = more(x, i) >> 56
+                out.push_hex(if i == 0 { (b & 0xfc) | 2 } else { b }, 2, .Lower)
+            }
+        }
+        .Normal => {
+            let r = std.rand.seeded(x)
+            let v = c.mean + c.sd * r.normal()
+            push_fixed(mut out, std.num.clamp(v * 1000.0, -9.0e15, 9.0e15).round().to_i64(), 3)
+        }
+        .Word => out.push_str(WORD[pick(x, 113)]),
+        .Words => push_words(mut out, x, c.lo.to_u64(), ' '),
+        .Sentence => push_sentence(mut out, x),
+        .Paragraph => {
+            for i in 0..c.lo.to_u64() {
+                if i > 0 { out.push_byte(' ') }
+                push_sentence(mut out, more(x, 100 + i))
+            }
+        }
+        .HexColor => {
+            out.push_byte('#')
+            out.push_hex(x >> 40, 6, .Lower)
+        }
+        .Filename => {
+            push_words(mut out, x, 2, '_')
+            out.push_byte('.')
+            out.push_str(EXTENSION[pick(more(x, 3), 16)])
+        }
+        .Semver => {
+            out.push_u64(pick(x, 10))
+            out.push_byte('.')
+            out.push_u64(pick(more(x, 1), 20))
+            out.push_byte('.')
+            out.push_u64(pick(more(x, 2), 40))
+        }
+        .HttpStatus => {
+            let r = pick(x, 20)
+            let codes: [u64; 20] = [200, 200, 200, 200, 200, 200, 200, 200, 200, 201, 201, 204, 301, 304, 400, 401, 403, 404, 429, 500]
+            out.push_u64(codes[r])
+        }
+        .HttpMethod => {
+            let r = pick(x, 10)
+            out.push_str(if r < 5 { "GET" } else if r < 7 { "POST" } else if r == 7 { "PUT" } else if r == 8 { "PATCH" } else { "DELETE" })
+        }
+        .Ref | .Null => {}
+    }
+}
+
+/// One cell as text, without quoting.
+pub fn cell_text(p: Plan, t: u64, i: u64, row: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    push_cell(mut out, p, t, i, row)
+    out.into_str_lossy()
+}

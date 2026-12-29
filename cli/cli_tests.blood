@@ -1,0 +1,79 @@
+namespace fake_blood_cli
+
+// SPEC 5: the command line, end to end, with captured output and an in-memory file system.
+
+priv bundle Desk = { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Random.Fixed, std.tasks.PoolTasks }
+
+priv const SCHEMA: str = "CREATE TABLE t (id SERIAL PRIMARY KEY, email TEXT UNIQUE);"
+
+priv fn cli_run(args: Vec<str>) -> (u8, str, str)
+    needs { std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Fs, std.sys.Random, std.tasks.Tasks } {
+    std.sys.write_text("s.sql", SCHEMA) catch { std.sys.IoError { .. } => return (99, "", "") }
+    let code = run(args)
+    (code, std.sys.Stdio.Capture.stdout_text() ?? "", std.sys.Stdio.Capture.stderr_text() ?? "")
+}
+
+test "one value per line" {
+    let (code, out, _) = provide { Desk } { cli_run(["email", "-n", "3", "--seed", "1"]) }
+    assert code == 0
+    assert out.trim().lines().len() == 3
+}
+
+test "gen writes a header and rows" {
+    let (code, out, _) = provide { Desk } { cli_run(["gen", "id:seq,name", "-n", "2", "-s", "1"]) }
+    assert code == 0
+    assert out.starts_with("id,name\n1,")
+    assert out.trim().lines().len() == 3
+}
+
+test "options work before and after, and with =" {
+    let (_, a, _) = provide { Desk } { cli_run(["--seed=7", "gen", "name", "--format=jsonl"]) }
+    let (_, b, _) = provide { Desk } { cli_run(["gen", "name", "-f", "jsonl", "-s", "7"]) }
+    assert a == b && a.starts_with("{\"name\":")
+}
+
+test "seed reads a schema and per-table rows" {
+    let (code, out, _) = provide { Desk } { cli_run(["seed", "s.sql", "--rows", "t=3", "-s", "1"]) }
+    assert code == 0
+    assert out.contains("INSERT INTO \"t\"")
+    assert out.contains("(3, ")
+    assert !out.contains("(4, ")
+}
+
+test "list names every provider" {
+    let (code, out, _) = provide { Desk } { cli_run(["list"]) }
+    assert code == 0
+    for p in fake_blood.PROVIDERS { if !(p.kind is .Ref | .Null) { assert out.contains(p.name) } }
+}
+
+test "mistakes exit 2, explain themselves, and print nothing to stdout" {
+    let bad: Vec<Vec<str>> = [
+        ["emial"], ["gen"], ["gen", "int(1,3)!", "-n", "9"], ["seed", "missing.sql"], ["name", "--wat"],
+        ["name", "-n", "x"], ["name", "-n"], ["name", "-l", "xx"], ["seed", "s.sql", "--rows", "nope=3"],
+    ]
+    for args in bad {
+        let (code, out, err) = provide { Desk } { cli_run(args) }
+        assert code == 2
+        assert out == ""
+        assert err.starts_with("fake-blood: ")
+    }
+}
+
+test "help and version succeed" {
+    let (a, h, _) = provide { Desk } { cli_run(["--help"]) }
+    assert a == 0 && h.contains("fake-blood seed")
+    let (b, v, _) = provide { Desk } { cli_run(["--version"]) }
+    assert b == 0 && v == "fake-blood 0.1.0\n"
+}
+
+test "threads give the same bytes as one thread" {
+    for f in fake_blood.FORMATS {
+        let p = fake_blood.plan_columns("people", "id:seq, name, email!, city?0.2, age:int(18,90)", 100001, fake_blood.Options { seed: 9, format: f })?
+        let all = std.bytes.Bytes.new()
+        provide { std.tasks.PoolTasks } {
+            assert emit_plan(p) { part => all.push_bytes(part); true }
+        }
+        assert all.into_str_lossy() == fake_blood.plan_text(p)
+    }
+}
+

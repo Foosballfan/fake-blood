@@ -1,0 +1,54 @@
+/// Where every value starts: a hash of the seed, the table, the column and the row. Nothing here
+/// is a stream, so any row can be made on its own, in any order, on any thread.
+namespace fake_blood
+
+/// SplitMix64's odd increment; it spreads consecutive rows across the whole word.
+priv const ROW_STEP: u64 = 0x9e3779b97f4a7c15
+
+/// Mixes `s` into `key`, giving the key of a table or a column.
+@overflow(wrap)
+priv fn key_of(key: u64, s: str) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    let b: [u8] = s
+    for c in b { h = (h ^ c.to_u64()) * 0x100000001b3 }
+    std.rand.splitmix_mix(std.rand.splitmix_mix(key) ^ h)
+}
+
+/// The 64 random bits that belong to `row` under `key`.
+@inline
+@overflow(wrap)
+priv fn bits_at(key: u64, row: u64) -> u64 { std.rand.splitmix_mix(key + row * ROW_STEP) }
+
+/// More bits from the same cell; `n` tells the draws apart.
+@inline
+@overflow(wrap)
+priv fn more(x: u64, n: u64) -> u64 { std.rand.splitmix_mix(x + n * ROW_STEP) }
+
+/// Maps random bits onto `0..n`. Below 2^32 this multiplies instead of dividing; the bias is at
+/// most `n / 2^32`.
+@inline
+priv fn pick(x: u64, n: u64) -> u64 {
+    if n <= 0xffffffff { ((x >> 32) * n) >> 32 } else { x % n }
+}
+
+/// Sends `i` in `0..n` to its own place in `0..n`: a four-round Feistel network over the next even
+/// power of two, walked until it lands inside. Unique values need no memory of earlier ones.
+@overflow(wrap)
+priv fn permute(i: u64, n: u64, key: u64) -> u64 {
+    if n < 2 { return 0 }
+    let half: u64 = 1
+    while half < 32 && (1u64 << (half * 2)) < n { half += 1 }
+    let mask: u64 = (1u64 << half) - 1
+    let v = i
+    loop {
+        let l = v >> half
+        let r = v & mask
+        for round in 0..4 {
+            let next = l ^ (more(key ^ r, round + 1) & mask)
+            l = r
+            r = next
+        }
+        v = (l << half) | r
+        if v < n { return v }
+    }
+}

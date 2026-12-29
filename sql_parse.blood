@@ -1,0 +1,424 @@
+/// `CREATE TABLE` and `CREATE TYPE ... AS ENUM` into plain records. Everything else is skipped.
+namespace fake_blood
+
+priv struct SqlColumn {
+    name: str
+    /// Lower-case type words, such as `double precision`.
+    type_name: str = ""
+    size: Vec<u64> = []
+    choices: Vec<str> = []
+    is_array: bool = false
+    required: bool = false
+    unique: bool = false
+    serial: bool = false
+    always_identity: bool = false
+    /// Computed by the database, so never inserted.
+    computed: bool = false
+    low: Option<str> = .None
+    high: Option<str> = .None
+    low_open: bool = false
+    high_open: bool = false
+    parent: str = ""
+    parent_column: str = ""
+}
+
+priv struct SqlTable {
+    schema: str
+    name: str
+    columns: Vec<SqlColumn>
+    /// Column names of each primary key and unique constraint.
+    keys: Vec<Vec<str>> = []
+}
+
+priv struct SqlScript {
+    tables: Vec<SqlTable> = []
+    enums: Map<str, Vec<str>> = Map.new()
+    warnings: Vec<str> = []
+}
+
+priv struct Reader {
+    tokens: Vec<Token>
+    at: u64 = 0
+}
+
+priv fn done(r: Reader) -> bool { r.at >= r.tokens.len() }
+priv fn peek_is(r: Reader, s: str) -> bool {
+    r.at < r.tokens.len() && r.tokens[r.at].kind is .Word | .Mark && r.tokens[r.at].text == s
+}
+priv fn accept(mut r: Reader, s: str) -> bool {
+    if peek_is(r, s) {
+        r.at += 1
+        true
+    } else { false }
+}
+priv fn expect(mut r: Reader, s: str, place: str) fails { SpecError } {
+    if !accept(mut r, s) {
+        let found = if done(r) { "the end of the file" } else { r.tokens[r.at].text.clone() }
+        fail refuse("expected $s but found $found in $place")
+    }
+}
+priv fn read_name(mut r: Reader, place: str) -> str fails { SpecError } {
+    if done(r) || !(r.tokens[r.at].kind is .Word | .Quoted) { fail refuse("expected a name in $place") }
+    r.at += 1
+    r.tokens[r.at - 1].text.clone()
+}
+/// Steps over one token, or a whole parenthesised group.
+priv fn skip_one(mut r: Reader) {
+    let depth: u64 = 0
+    while !done(r) {
+        if peek_is(r, "(") { depth += 1 }
+        else if peek_is(r, ")") && depth > 0 { depth -= 1 }
+        r.at += 1
+        if depth == 0 { return }
+    }
+}
+
+priv fn read_names(mut r: Reader, place: str) -> Vec<str> fails { SpecError } {
+    expect(mut r, "(", place)?
+    let names: Vec<str> = []
+    loop {
+        names.push(read_name(mut r, place)?)
+        while !peek_is(r, ",") && !peek_is(r, ")") && !done(r) { skip_one(mut r) }
+        if !accept(mut r, ",") { break }
+    }
+    expect(mut r, ")", place)?
+    names
+}
+
+/// `schema.table` or `table`.
+priv fn read_table_name(mut r: Reader, place: str) -> (str, str) fails { SpecError } {
+    let first = read_name(mut r, place)?
+    if accept(mut r, ".") { (first, read_name(mut r, place)?) } else { ("", first) }
+}
+
+/// Steps over `::text`, `::character varying(9)` and `::text[]`.
+priv fn skip_casts(mut r: Reader) {
+    while peek_is(r, ":") {
+        while accept(mut r, ":") {}
+        r.at += 1
+        loop {
+            let again = false
+            for w in TYPE_WORDS { if accept(mut r, w) { again = true } }
+            if !again { break }
+        }
+        if peek_is(r, "(") { skip_one(mut r) }
+        if accept(mut r, "[") { let _ = accept(mut r, "]") }
+    }
+}
+
+/// A constant, whatever parentheses and casts Postgres put around it.
+priv fn read_constant(mut r: Reader) -> Option<str> {
+    if accept(mut r, "(") {
+        let v = read_constant(mut r)
+        if !accept(mut r, ")") { return .None }
+        skip_casts(mut r)
+        return move v
+    }
+    let minus = accept(mut r, "-")
+    if done(r) || !(r.tokens[r.at].kind is .Number | .Text) { return .None }
+    r.at += 1
+    let text = r.tokens[r.at - 1].text.clone()
+    skip_casts(mut r)
+    .Some(if minus { "-$text" } else { text })
+}
+
+priv fn column_index(t: SqlTable, name: str) -> Option<u64> {
+    for i in 0..t.columns.len() { if t.columns[i].name == name { return .Some(i) } }
+    .None
+}
+
+/// The column a comparison is about: `a`, `(a)` or `(a)::text`.
+priv fn read_operand(mut r: Reader, t: SqlTable) -> Option<u64> {
+    if accept(mut r, "(") {
+        let i = read_operand(mut r, t)
+        if !accept(mut r, ")") { return .None }
+        skip_casts(mut r)
+        return i
+    }
+    if done(r) || !(r.tokens[r.at].kind is .Word | .Quoted) { return .None }
+    r.at += 1
+    let i = column_index(t, r.tokens[r.at - 1].text)
+    skip_casts(mut r)
+    i
+}
+
+/// `'a', 'b'` up to `close`.
+priv fn read_choices(mut r: Reader, close: str) -> Option<Vec<str>> {
+    let choices: Vec<str> = []
+    loop {
+        let .Some(v) = read_constant(mut r) else { return .None }
+        choices.push(v.clone())
+        if !accept(mut r, ",") { break }
+    }
+    if accept(mut r, close) { .Some(move choices) } else { .None }
+}
+
+/// `ARRAY['a', 'b']`, inside any number of parentheses and casts.
+priv fn read_array(mut r: Reader) -> Option<Vec<str>> {
+    if accept(mut r, "(") {
+        let v = read_array(mut r)
+        if !accept(mut r, ")") { return .None }
+        skip_casts(mut r)
+        return move v
+    }
+    if !accept(mut r, "array") || !accept(mut r, "[") { return .None }
+    let v = read_choices(mut r, "]")
+    skip_casts(mut r)
+    move v
+}
+
+/// One comparison. False when it is a form this reader does not know.
+priv fn read_comparison(mut r: Reader, mut t: SqlTable) -> bool {
+    let .Some(i) = read_operand(mut r, t) else { return false }
+    if accept(mut r, "in") {
+        if !accept(mut r, "(") { return false }
+        let .Some(choices) = read_choices(mut r, ")") else { return false }
+        t.columns[i].choices = [x.clone() for x in choices]
+        return true
+    }
+    if accept(mut r, "=") {
+        if accept(mut r, "any") {
+            let .Some(choices) = read_array(mut r) else { return false }
+            t.columns[i].choices = [x.clone() for x in choices]
+            return true
+        }
+        let .Some(v) = read_constant(mut r) else { return false }
+        t.columns[i].choices = [v.clone()]
+        return true
+    }
+    if accept(mut r, "between") {
+        t.columns[i].low = read_constant(mut r)
+        if !accept(mut r, "and") { return false }
+        t.columns[i].high = read_constant(mut r)
+        return t.columns[i].low.is_some() && t.columns[i].high.is_some()
+    }
+    for op in [">=", ">", "<=", "<"] {
+        if !accept(mut r, op) { continue }
+        let .Some(v) = read_constant(mut r) else { return false }
+        if op == ">=" || op == ">" {
+            t.columns[i].low = .Some(v.clone())
+            t.columns[i].low_open = op == ">"
+        } else {
+            t.columns[i].high = .Some(v.clone())
+            t.columns[i].high_open = op == "<"
+        }
+        return true
+    }
+    false
+}
+
+/// Comparisons joined by AND, each perhaps in parentheses of its own.
+priv fn read_condition(mut r: Reader, mut t: SqlTable) -> bool {
+    loop {
+        let start = r.at
+        if !read_comparison(mut r, mut t) {
+            r.at = start
+            if !accept(mut r, "(") || !read_condition(mut r, mut t) || !accept(mut r, ")") { return false }
+        }
+        if !accept(mut r, "and") { return true }
+    }
+}
+
+/// `CHECK (a AND b AND ...)`. Anything harder is left out whole, with a warning.
+priv fn read_check(mut r: Reader, mut t: SqlTable, mut warnings: Vec<str>) {
+    let start = r.at
+    skip_one(mut r)
+    let end = r.at
+    r.at = start
+    let before = [c.clone() for c in t.columns]
+    if !accept(mut r, "(") || !read_condition(mut r, mut t) || !accept(mut r, ")") || r.at != end {
+        warnings.push("${t.name}: a CHECK is too complex to follow, so rows may break it")
+        t.columns = move before
+    }
+    r.at = end
+}
+
+/// `REFERENCES parent (column) ...`, after the word itself.
+priv fn read_reference(mut r: Reader, mut c: SqlColumn, place: str) fails { SpecError } {
+    let (_, parent) = read_table_name(mut r, place)?
+    c.parent = parent
+    if peek_is(r, "(") { c.parent_column = read_names(mut r, place)?[0].clone() }
+}
+
+priv const TYPE_WORDS: [str; 9] = ["unsigned", "precision", "varying", "with", "without", "time", "zone", "local", "zerofill"]
+
+priv fn read_type(mut r: Reader, mut c: SqlColumn, place: str) fails { SpecError } {
+    // SQLite allows a column with no type at all.
+    if done(r) || peek_is(r, ",") || peek_is(r, ")") || !(r.tokens[r.at].kind is .Word | .Quoted) { return }
+    for w in ["primary", "not", "null", "unique", "references", "check", "default"] { if peek_is(r, w) { return } }
+    let (_, name) = read_table_name(mut r, place)?
+    c.type_name = name
+    loop {
+        if peek_is(r, "(") {
+            r.at += 1
+            while !done(r) && !accept(mut r, ")") {
+                if r.tokens[r.at].kind == .Number { c.size.push(std.num.parse_u64(r.tokens[r.at].text) ?? 0) }
+                if r.tokens[r.at].kind == .Text { c.choices.push(r.tokens[r.at].text.clone()) }
+                r.at += 1
+            }
+        } else if accept(mut r, "[") {
+            let _ = accept(mut r, "]")
+            c.is_array = true
+        } else {
+            let more_words = false
+            for w in TYPE_WORDS {
+                if peek_is(r, w) {
+                    more_words = true
+                    c.type_name = "${c.type_name} $w"
+                }
+            }
+            if !more_words { return }
+            r.at += 1
+        }
+    }
+}
+
+priv fn read_column(mut r: Reader, mut t: SqlTable, mut warnings: Vec<str>) fails { SpecError } {
+    let c = SqlColumn { name: read_name(mut r, t.name)? }
+    let place = "${t.name}.${c.name}"
+    read_type(mut r, mut c, place)?
+    if c.type_name.ends_with("serial") {
+        c.serial = true
+        c.required = true
+    }
+    let i = t.columns.len()
+    t.columns.push(move c)
+    while !done(r) && !peek_is(r, ",") && !peek_is(r, ")") {
+        if accept(mut r, "primary") {
+            t.columns[i].unique = true
+            t.columns[i].required = true
+        } else if accept(mut r, "unique") { t.columns[i].unique = true }
+        else if accept(mut r, "not") { if accept(mut r, "null") { t.columns[i].required = true } }
+        else if accept(mut r, "references") { read_reference(mut r, mut t.columns[i], place)? }
+        else if accept(mut r, "check") { read_check(mut r, mut t, mut warnings) }
+        else if accept(mut r, "auto_increment") || accept(mut r, "autoincrement") { t.columns[i].serial = true }
+        else if accept(mut r, "generated") {
+            let always = accept(mut r, "always")
+            while !done(r) && !peek_is(r, "as") { r.at += 1 }
+            r.at += 1
+            if accept(mut r, "identity") {
+                t.columns[i].serial = true
+                t.columns[i].required = true
+                t.columns[i].always_identity = always
+            } else { t.columns[i].computed = true }
+        }
+        else if accept(mut r, "as") { t.columns[i].computed = true }
+        else { skip_one(mut r) }
+    }
+}
+
+priv fn read_constraint(mut r: Reader, mut t: SqlTable, mut warnings: Vec<str>) -> bool fails { SpecError } {
+    let start = r.at
+    if accept(mut r, "constraint") { r.at += 1 }
+    if accept(mut r, "primary") {
+        let _ = accept(mut r, "key")
+        let names = read_names(mut r, t.name)?
+        for n in names { if column_index(t, n) is .Some(i) { t.columns[i].required = true } }
+        t.keys.push(move names)
+    } else if peek_is(r, "unique") {
+        r.at += 1
+        while !done(r) && !peek_is(r, "(") { r.at += 1 }
+        t.keys.push(read_names(mut r, t.name)?)
+    } else if accept(mut r, "foreign") {
+        let _ = accept(mut r, "key")
+        let names = read_names(mut r, t.name)?
+        expect(mut r, "references", t.name)?
+        let target = SqlColumn { name: "" }
+        read_reference(mut r, mut target, t.name)?
+        if names.len() > 1 { warnings.push("${t.name}: a foreign key over several columns is not supported, so rows may break it") }
+        else if column_index(t, names[0]) is .Some(i) {
+            t.columns[i].parent = target.parent.clone()
+            t.columns[i].parent_column = target.parent_column.clone()
+        }
+    } else if accept(mut r, "check") { read_check(mut r, mut t, mut warnings) }
+    else if peek_is(r, "key") || peek_is(r, "index") || peek_is(r, "exclude") || peek_is(r, "fulltext") || peek_is(r, "like") {
+        // A column may be called key; a type follows it, where an index has a name and columns.
+        if peek_is(r, "key") && r.at + 2 < r.tokens.len() && r.tokens[r.at + 2].text != "(" {
+            r.at = start
+            return false
+        }
+        r.at += 1
+    }
+    else {
+        r.at = start
+        return false
+    }
+    while !done(r) && !peek_is(r, ",") && !peek_is(r, ")") && !peek_is(r, ";") { skip_one(mut r) }
+    true
+}
+
+priv fn read_table(mut r: Reader, mut warnings: Vec<str>) -> SqlTable fails { SpecError } {
+    if accept(mut r, "if") {
+        expect(mut r, "not", "CREATE TABLE")?
+        expect(mut r, "exists", "CREATE TABLE")?
+    }
+    let (schema, name) = read_table_name(mut r, "CREATE TABLE")?
+    let t = SqlTable { schema, name, columns: [] }
+    expect(mut r, "(", t.name)?
+    loop {
+        if !read_constraint(mut r, mut t, mut warnings)? { read_column(mut r, mut t, mut warnings)? }
+        if !accept(mut r, ",") { break }
+    }
+    expect(mut r, ")", t.name)?
+    t
+}
+
+/// The changes `pg_dump` moves out of `CREATE TABLE`: keys, sequences and identities.
+priv fn read_alter(mut r: Reader, mut t: SqlTable, mut warnings: Vec<str>) fails { SpecError } {
+    loop {
+        let known = false
+        if accept(mut r, "add") { known = read_constraint(mut r, mut t, mut warnings)? }
+        else if accept(mut r, "alter") {
+            let _ = accept(mut r, "column")
+            if column_index(t, read_name(mut r, t.name)?) is .Some(i) {
+                known = accept(mut r, "set") || accept(mut r, "add")
+                if peek_is(r, "not") { t.columns[i].required = true }
+                while !done(r) && !peek_is(r, ",") && !peek_is(r, ";") {
+                    if peek_is(r, "nextval") || peek_is(r, "identity") { t.columns[i].serial = true }
+                    if peek_is(r, "always") { t.columns[i].always_identity = true }
+                    skip_one(mut r)
+                }
+            }
+        }
+        else if peek_is(r, "owner") || peek_is(r, "enable") || peek_is(r, "replica") || peek_is(r, "set") {
+            known = true
+            while !done(r) && !peek_is(r, ",") && !peek_is(r, ";") { skip_one(mut r) }
+        }
+        if !known {
+            warnings.push("${t.name}: an ALTER TABLE could not be followed, so rows may not fit it")
+            return
+        }
+        if !accept(mut r, ",") { return }
+    }
+}
+
+priv fn parse_script(sql: str) -> SqlScript fails { SpecError } {
+    let r = Reader { tokens: sql_tokens(sql)? }
+    let s = SqlScript {}
+    while !done(r) {
+        if accept(mut r, "create") {
+            for w in ["global", "local", "temporary", "temp", "unlogged"] { let _ = accept(mut r, w) }
+            if accept(mut r, "table") { s.tables.push(read_table(mut r, mut s.warnings)?) }
+            else if accept(mut r, "type") {
+                let (_, name) = read_table_name(mut r, "CREATE TYPE")?
+                if accept(mut r, "as") && accept(mut r, "enum") {
+                    let choices: Vec<str> = []
+                    while !done(r) && !peek_is(r, ")") {
+                        if r.tokens[r.at].kind == .Text { choices.push(r.tokens[r.at].text.clone()) }
+                        r.at += 1
+                    }
+                    s.enums.insert(move name, move choices)
+                }
+            }
+        } else if peek_is(r, "alter") {
+            r.at += 1
+            if accept(mut r, "table") {
+                let _ = accept(mut r, "only")
+                let (_, name) = read_table_name(mut r, "ALTER TABLE")?
+                if find_table(s.tables, name) is .Some(t) { read_alter(mut r, mut s.tables[t], mut s.warnings)? }
+            }
+        }
+        while !done(r) && !accept(mut r, ";") { r.at += 1 }
+    }
+    s
+}

@@ -1,0 +1,145 @@
+namespace fake_blood
+
+// SPEC 2: the properties that come from cells being pure functions.
+
+priv const PEOPLE: str = "id:seq, name, email!, city?0.2, age:int(18,90)"
+
+priv fn text(spec: str, rows: u64, o: Options) -> str fails { SpecError } {
+    let p = plan_columns("people", spec, rows, o)?
+    plan_text(p)
+}
+
+priv fn column(csv: str, i: u64) -> Vec<str> { [l.split(",")[i].clone() for l in csv.trim().lines()] }
+
+test "the same seed gives the same bytes" (seed: u64) {
+    assert text(PEOPLE, 300, Options { seed })? == text(PEOPLE, 300, Options { seed })?
+}
+
+test "different seeds differ" {
+    assert text(PEOPLE, 50, Options { seed: 1 })? != text(PEOPLE, 50, Options { seed: 2 })?
+}
+
+test "output does not depend on chunk size" {
+    for f in FORMATS {
+        let p = plan_columns("people", PEOPLE, 5000, Options { seed: 9, format: f })?
+        let whole = std.bytes.Bytes.new()
+        render_rows(mut whole, p, 0, 0, 5000)
+        let parts = std.bytes.Bytes.new()
+        for i in 0..5 { render_rows(mut parts, p, 0, i * 1000, i * 1000 + 1000) }
+        assert whole.view_of().eq(parts.view_of())
+    }
+}
+
+test "a later start matches the full run" {
+    let full = text(PEOPLE, 1000, Options { seed: 4 })?
+    let tail = text(PEOPLE, 10, Options { seed: 4, start: 990 })?
+    let a = full.trim().lines()
+    let b = tail.trim().lines()
+    assert b.len() == 11
+    for i in 0..10 { assert a[991 + i] == b[1 + i] }
+}
+
+test "adding or moving a column leaves the others alone" {
+    let a = text("name, age:int(1,99)", 100, Options { seed: 6 })?
+    let b = text("x:uuid, age:int(1,99), name", 100, Options { seed: 6 })?
+    assert column(a, 0) == column(b, 2)
+    assert column(a, 1) == column(b, 1)
+}
+
+test "a row describes one person" {
+    let csv = text("name, first_name, last_name, email", 200, Options { seed: 8 })?
+    for l in csv.trim().lines() {
+        let c = l.split(",")
+        if c[0] == "name" { continue }
+        assert c[0] == "${c[1]} ${c[2]}"
+    }
+}
+
+test "a row describes one place" {
+    // The first three ZIP digits belong to the state, so each prefix maps to one state.
+    let csv = text("state_code, zip", 2000, Options { seed: 8 })?
+    let seen: Map<str, str> = Map.new()
+    for l in csv.trim().lines() {
+        let c = l.split(",")
+        let z = part_of(c[1], 0, 3)
+        if seen.get_view(z) is .Some(s) { assert s == c[0] } else { seen.insert(z, c[0].clone()) }
+    }
+}
+
+test "unique really is unique" {
+    let specs = ["int(1,3000)!", "email!", "username!", "slug!", "code!", "uuid", "word!", "date(2000-01-01,2020-01-01)!"]
+    for spec in specs {
+        let csv = text("v:$spec", 3000, Options { seed: 11 })?
+        let seen: Set<str> = Set.new()
+        for l in csv.trim().lines() { assert seen.insert(l.clone()) }
+    }
+}
+
+test "impossible unique requests are refused up front" {
+    let r = try plan_columns("t", "int(1,10)!", 11, Options {})
+    assert r is .Err(_)
+    let ok = try plan_columns("t", "int(1,10)!", 10, Options {})
+    assert ok is .Ok(_)
+}
+
+test "bad specs say what is wrong" {
+    let cases = [
+        ("nope", "unknown provider"), ("int(5,1)", "greater"), ("int(a,b)", "number"),
+        ("email?2", "between 0 and 1"), ("a:email, a:name", "twice"), ("", "empty"),
+        ("int(1,2", "closing"), ("enum()", "choice"), ("date(2024-99-01,2024-01-01)", "date"),
+    ]
+    for (spec, want) in cases {
+        match try plan_columns("t", spec, 1, Options {}) {
+            .Ok(_) => assert false,
+            .Err(e) => assert e.message.contains(want),
+        }
+    }
+}
+
+test "a misspelled provider gets a suggestion" {
+    match try plan_columns("t", "emial", 1, Options {}) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e.message.contains("did you mean email"),
+    }
+}
+
+test "csv quotes what needs quoting" {
+    assert text("v:const('a,\"b\"')", 1, Options {})? == "v\n\"a,\"\"b\"\"\"\n"
+}
+
+test "json parses, and nulls are null" {
+    let j = text("id:seq, note:const('say \"hi\"\\'), gone:email?1, ok:bool, name", 50, Options { format: .Json, locale: .JaJp })?
+    let v = std.json.decode<std.json.Value>(j)?
+    assert v.len() == 50
+    assert j.contains("\"gone\":null")
+}
+
+test "sql escapes quotes and writes NULL" {
+    let s = text("v:const('O''Brien'), w:email?1", 1, Options { format: .Sql })?
+    assert s.contains("INSERT INTO \"people\" (\"v\", \"w\") VALUES")
+    assert s.contains("('O''Brien', NULL);")
+}
+
+test "mysql escapes backslashes and uses backticks" {
+    let s = text("v:const('a\\b')", 1, Options { format: .Sql, dialect: .Mysql })?
+    assert s.contains("INSERT INTO `people` (`v`) VALUES")
+    assert s.contains("'a\\\\b'")
+}
+
+@budget(max_heap_allocs: 0)
+priv fn render_without_allocating(mut out: std.bytes.Bytes, p: Plan) {
+    render_rows(mut out, p, 0, 0, 1000)
+}
+
+test "rendering does not allocate per value" {
+    let p = plan_columns("t", "id:seq, uuid, name, email, city, zip, phone, amount, date, bool, sentence", 1000, Options { seed: 1 })?
+    let out = std.bytes.Bytes.with_capacity(1 << 20)
+    render_without_allocating(mut out, p)
+    assert out.len() > 100000
+}
+
+test "the null rate and the unique mark work in either order" {
+    let a = text("email?0.2!", 50, Options { seed: 1 })?
+    assert a == text("email!?0.2", 50, Options { seed: 1 })?
+    assert a.contains("\n\n")
+}

@@ -1,0 +1,6 @@
+Package {
+    name: "library_example"
+    entry: "library_example.main"
+    deps: [Dep { name: "fake_blood", caps: [] }]
+    caps: [.Stdio]
+}

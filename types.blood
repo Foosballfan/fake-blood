@@ -1,0 +1,141 @@
+/// The plan a run follows: tables, their columns, and how each column makes its values.
+namespace fake_blood
+
+pub const VERSION: str = "0.1.0"
+
+/// 2026-01-01. Relative dates count from here unless told otherwise, so output never drifts.
+pub const DEFAULT_NOW: i64 = 20454
+
+/// A spec, schema or option that cannot be followed, in words for the person who wrote it.
+pub struct SpecError { pub message: str }
+
+@derive(Copy, Eq)
+pub enum Locale { EnUs, EnGb, DeDe, FrFr, EsEs, JaJp }
+pub const LOCALES: [Locale; 6] = [.EnUs, .EnGb, .DeDe, .FrFr, .EsEs, .JaJp]
+
+@derive(Copy, Eq)
+pub enum Format {
+    Csv, Tsv, Json, Jsonl, Sql
+    /// Values and nothing else: no header, quotes or escapes.
+    Bare
+}
+pub const FORMATS: [Format; 5] = [.Csv, .Tsv, .Json, .Jsonl, .Sql]
+
+@derive(Copy, Eq)
+pub enum Dialect { Postgres, Mysql, Sqlite }
+
+@derive(Copy)
+pub struct Options {
+    pub seed: u64 = 0
+    pub locale: Locale = .EnUs
+    pub format: Format = .Csv
+    pub dialect: Dialect = .Postgres
+    /// Days since 1970-01-01 that relative dates count back from.
+    pub now: i64 = DEFAULT_NOW
+    /// First row number.
+    pub start: u64 = 0
+}
+
+/// What a column writes.
+@derive(Copy, Eq)
+pub enum Kind {
+    Name, FirstName, LastName, Prefix, Gender, Username, Email
+    City, State, StateCode, Zip, Street, Address
+    Country, CountryCode
+    Phone, Ssn, Job, Password, Domain, Url, Slug, Ipv4, Ipv6, Mac, UserAgent
+    Company, CatchPhrase, Department, Product, Category
+    Currency, Card, Iban, BloodType
+    Uuid, Uuid7, Ulid, Nanoid, Hex, Code, Seq
+    Int, Fixed, Normal, Bool
+    Date, DateTime, Clock, Timezone, Month, Weekday
+    Word, Words, Sentence, Paragraph
+    Color, HexColor, Emoji, Mime, Filename, Semver, HttpStatus, HttpMethod
+    Enum, Pattern, Const
+    Ref, Null
+}
+
+/// How a value has to be written in CSV, JSON and SQL.
+@derive(Copy, Eq)
+pub enum Shape {
+    /// Digits; never quoted.
+    Number
+    /// `true` or `false`; never quoted.
+    Truth
+    /// Text that cannot hold a character any format has to escape.
+    Plain
+    /// Any other text.
+    Text
+}
+
+/// How a column with a known number of possible values chooses one for a row.
+@derive(Copy, Eq)
+pub enum Mode {
+    Free
+    Unique
+    /// The two halves of one composite key: together they never repeat.
+    PairFirst { other: u64, key: u64 }
+    PairSecond { first: u64, key: u64 }
+    /// A parent and a line number within it: 1, 2, 3 for each parent.
+    StripeKey
+    StripeLine { keys: u64 }
+}
+
+pub struct Column {
+    pub name: str
+    pub kind: Kind
+    /// The smallest value and how many there are. Zero `span` means free text.
+    pub lo: i64 = 0
+    pub span: u64 = 0
+    pub places: u64 = 0
+    pub mean: f64 = 0.0
+    pub sd: f64 = 1.0
+    pub nulls_per_million: u64 = 0
+    pub mode: Mode = .Free
+    pub text: str = ""
+    pub choices: Vec<str> = []
+    /// Running totals of the choices' weights; empty when they are all alike.
+    pub weights: Vec<u64> = []
+    /// Longest value allowed, in characters; 0 for no limit.
+    pub max_len: u64 = 0
+    pub parent: u64 = 0
+    pub parent_column: u64 = 0
+    /// The database hands these out itself, so its sequence has to be moved on.
+    pub serial: bool = false
+    priv key: u64 = 0
+    priv json_key: str = ""
+}
+
+pub struct Table {
+    pub name: str
+    pub schema: str = ""
+    pub columns: Vec<Column>
+    pub rows: u64
+    pub start: u64 = 0
+    /// Postgres refuses explicit ids for `GENERATED ALWAYS` unless the insert says so.
+    pub overriding: bool = false
+    priv person_key: u64 = 0
+    priv place_key: u64 = 0
+    priv country_key: u64 = 0
+    priv sql_head: str = ""
+}
+
+pub struct Plan {
+    pub tables: Vec<Table>
+    pub options: Options
+    pub warnings: Vec<str> = []
+    /// Wrap SQL in a transaction and fix sequences: set for a whole schema.
+    pub database: bool = false
+}
+
+@inline
+priv fn shape_of(k: Kind) -> Shape {
+    match k {
+        .Seq | .Int | .Fixed | .Normal | .HttpStatus => .Number,
+        .Bool => .Truth,
+        .Uuid | .Uuid7 | .Ulid | .Nanoid | .Hex | .Code | .Date | .DateTime | .Clock | .Ipv4 | .Ipv6 | .Mac | .Email
+        | .Username | .Phone | .Ssn | .Card | .Iban | .Zip | .StateCode | .CountryCode | .Currency | .BloodType | .Slug
+        | .Domain | .Url | .Word | .Words | .Sentence | .Color | .HexColor | .Semver | .HttpMethod | .Month | .Weekday
+        | .Timezone | .Gender | .Prefix | .Emoji | .Mime | .Filename => .Plain,
+        _ => .Text,
+    }
+}

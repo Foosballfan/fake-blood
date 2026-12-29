@@ -1,0 +1,89 @@
+/// One value at a time, for programs that use fake-blood as a library.
+namespace fake_blood
+
+/// A person whose details agree with each other.
+pub struct Person {
+    pub name: str
+    pub first_name: str
+    pub last_name: str
+    pub gender: str
+    pub username: str
+    pub email: str
+}
+
+/// Makes values in turn. Two with the same seed and locale give the same values in the same order.
+pub struct Faker {
+    priv options: Options
+    priv row: u64 = 0
+}
+
+pub fn Faker.new(seed: u64) -> Faker { Faker { options: Options { seed } } }
+pub fn Faker.with_locale(seed: u64, locale: Locale) -> Faker { Faker { options: Options { seed, locale } } }
+
+priv fn faker_table(seed: u64, k: Kind) -> Table {
+    Table {
+        name: "", columns: [], rows: 1, person_key: key_of(seed, " person"), place_key: key_of(seed, " place"),
+        country_key: key_of(seed, " country"),
+    }
+}
+
+priv fn faker_value(o: Options, row: u64, c: Column) -> str {
+    let out = std.bytes.Bytes.new()
+    push_value(mut out, faker_table(o.seed, c.kind), c, o, row)
+    out.into_str_lossy()
+}
+
+priv fn faker_next(mut f: Faker, provider: str) -> str {
+    let .Some(p) = find_provider(provider) else { return "" }
+    let c = column_of(provider, p, f.options.now)
+    c.key = key_of(f.options.seed, provider)
+    f.row += 1
+    faker_value(f.options, f.row, c)
+}
+
+/// Any provider, written as in a column spec: `f.value("int(1,6)")`.
+pub fn Faker.value(mut f: Faker, spec: str) -> str fails { SpecError } {
+    let c = parse_column(spec, f.options.now)?
+    c.key = key_of(f.options.seed, spec)
+    f.row += 1
+    faker_value(f.options, f.row, c)
+}
+
+pub fn Faker.name(mut f: Faker) -> str { faker_next(mut f, "name") }
+pub fn Faker.first_name(mut f: Faker) -> str { faker_next(mut f, "first_name") }
+pub fn Faker.last_name(mut f: Faker) -> str { faker_next(mut f, "last_name") }
+pub fn Faker.username(mut f: Faker) -> str { faker_next(mut f, "username") }
+pub fn Faker.email(mut f: Faker) -> str { faker_next(mut f, "email") }
+pub fn Faker.phone(mut f: Faker) -> str { faker_next(mut f, "phone") }
+pub fn Faker.address(mut f: Faker) -> str { faker_next(mut f, "address") }
+pub fn Faker.city(mut f: Faker) -> str { faker_next(mut f, "city") }
+pub fn Faker.country(mut f: Faker) -> str { faker_next(mut f, "country") }
+pub fn Faker.company(mut f: Faker) -> str { faker_next(mut f, "company") }
+pub fn Faker.job(mut f: Faker) -> str { faker_next(mut f, "job") }
+pub fn Faker.product(mut f: Faker) -> str { faker_next(mut f, "product") }
+pub fn Faker.uuid(mut f: Faker) -> str { faker_next(mut f, "uuid") }
+pub fn Faker.url(mut f: Faker) -> str { faker_next(mut f, "url") }
+pub fn Faker.date(mut f: Faker) -> str { faker_next(mut f, "date") }
+pub fn Faker.sentence(mut f: Faker) -> str { faker_next(mut f, "sentence") }
+pub fn Faker.paragraph(mut f: Faker) -> str { faker_next(mut f, "paragraph") }
+
+/// A whole number from `lo` to `hi`, both included. The bounds stay within 2^62 of zero.
+pub fn Faker.int(mut f: Faker, lo: i64, hi: i64) -> i64
+    requires lo <= hi && lo >= -4611686018427387904 && hi <= 4611686018427387904 {
+    f.row += 1
+    lo + pick(bits_at(key_of(f.options.seed, "int"), f.row), (hi - lo).to_u64() + 1).to_i64()
+}
+
+pub fn Faker.person(mut f: Faker) -> Person {
+    f.row += 1
+    let o = f.options
+    let row = f.row
+    Person {
+        name: faker_value(o, row, Column { name: "", kind: .Name }),
+        first_name: faker_value(o, row, Column { name: "", kind: .FirstName }),
+        last_name: faker_value(o, row, Column { name: "", kind: .LastName }),
+        gender: faker_value(o, row, Column { name: "", kind: .Gender }),
+        username: faker_value(o, row, Column { name: "", kind: .Username }),
+        email: faker_value(o, row, Column { name: "", kind: .Email }),
+    }
+}

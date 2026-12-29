@@ -1,0 +1,6 @@
+// The library. It asks for nothing: no files, clock, randomness or threads.
+Package {
+    name: "fake_blood"
+    version: "0.1.0"
+    caps: []
+}

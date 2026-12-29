@@ -1,0 +1,284 @@
+/// The column language: `name:provider(arguments)?rate!`, separated by commas.
+namespace fake_blood
+
+priv fn refuse(message: str) -> SpecError { SpecError { message: message.clone() } }
+
+/// The bytes `from..to` of `s` as text of its own.
+priv fn part_of(s: str, from: u64, to: u64) -> str {
+    let part: view str = s[from..to]
+    part.to_owned()
+}
+
+/// Splits `s` at `gap`, ignoring any inside quotes or parentheses.
+priv fn split_outside(s: str, gap: u8) -> Vec<str> fails { SpecError } {
+    let b: [u8] = s
+    let parts: Vec<str> = []
+    let quoted = false
+    let depth: u64 = 0
+    let from: u64 = 0
+    for i in 0..b.len() {
+        let c = b[i]
+        if c == '\'' { quoted = !quoted }
+        else if quoted { continue }
+        else if c == '(' { depth += 1 }
+        else if c == ')' {
+            if depth == 0 { fail refuse("there is a ) without its ( in $s") }
+            depth -= 1
+        }
+        else if c == gap && depth == 0 {
+            parts.push(part_of(s, from, i))
+            from = i + 1
+        }
+    }
+    if quoted { fail refuse("a quote is missing its closing ' in $s") }
+    if depth > 0 { fail refuse("a ( is missing its closing ) in $s") }
+    parts.push(part_of(s, from, b.len()))
+    parts
+}
+
+/// Takes the quotes off `'it''s'`; text without quotes is trimmed and kept.
+priv fn unquote(s: str) -> str {
+    let t = s.trim()
+    if t.len() >= 2 && t.starts_with("'") && t.ends_with("'") { part_of(t, 1, t.len() - 1).replace("''", "'") } else { t }
+}
+
+priv fn whole(s: str) -> i64 fails { SpecError } {
+    let t = s.trim()
+    let v = std.num.parse_i64(t) catch { _ => fail refuse("expected a whole number, found $t") }
+    if v > 4000000000000000000 || v < -4000000000000000000 { fail refuse("$t is too large a number") }
+    v
+}
+
+/// `1.25` with two places is 125. Extra digits are refused, not rounded.
+priv fn scaled(s: str, places: u64) -> i64 fails { SpecError } {
+    let t = s.trim()
+    let negative = t.starts_with("-")
+    let body = if negative { part_of(t, 1, t.len()) } else { t.clone() }
+    let halves = body.split(".")
+    if body.is_empty() || halves.len() > 2 { fail refuse("expected a number, found $t") }
+    let after = if halves.len() == 2 { halves[1].clone() } else { "" }
+    if after.len() > places { fail refuse("$t has more than $places decimal places") }
+    let digits = halves[0].clone()
+    digits.push(after)
+    for _ in after.len()..places { digits.push("0") }
+    let v = std.num.parse_u64(digits) catch { _ => fail refuse("expected a number, found $t") }
+    if v > 4000000000000000000 { fail refuse("$t is too large a number") }
+    if negative { -v.to_i64() } else { v.to_i64() }
+}
+
+priv fn day(s: str) -> i64 fails { SpecError } {
+    let t = unquote(s)
+    parse_date(t) ?? fail refuse("$t is not a date; write YYYY-MM-DD")
+}
+
+priv fn set_range(mut c: Column, lo: i64, hi: i64) fails { SpecError } {
+    if lo > hi { fail refuse("${c.name}: the first bound is greater than the second") }
+    c.lo = lo
+    c.span = (hi - lo).to_u64() + 1
+}
+
+/// A column that makes `p`'s values with its defaults.
+priv fn column_of(name: str, p: Provider, now: i64) -> Column {
+    let c = Column { name: name.clone(), kind: p.kind, places: p.places }
+    match p.args {
+        .Dates => {
+            c.lo = now + p.lo
+            c.span = (p.hi - p.lo).to_u64() + 1
+        }
+        .Times => {
+            c.lo = (now + p.lo) * 86400
+            c.span = ((p.hi - p.lo) * 86400).to_u64()
+        }
+        .Count => {
+            if p.kind is .Words | .Paragraph { c.lo = p.hi } else { c.span = p.hi.to_u64() }
+        }
+        .Start => c.lo = p.lo,
+        .Range | .Decimals => {
+            c.lo = p.lo
+            c.span = (p.hi - p.lo).to_u64() + 1
+        }
+        .Nothing => {
+            if p.kind is .Int | .Fixed | .Clock {
+                c.lo = p.lo
+                c.span = (p.hi - p.lo).to_u64() + 1
+            } else { c.span = table_span(p.kind) }
+        }
+        .Bell | .Choices | .Text => {}
+    }
+    c
+}
+
+priv fn apply_args(mut c: Column, p: Provider, text: str) fails { SpecError } {
+    if p.args == .Choices {
+        let total: u64 = 0
+        let weighted = false
+        for piece in split_outside(text, '|')? {
+            let halves = split_outside(piece, '=')?
+            let value = unquote(halves[0])
+            if value.is_empty() && !halves[0].contains("'") { fail refuse("${c.name}: enum needs at least one choice, such as enum(a|b)") }
+            let weight: i64 = 1
+            if halves.len() > 1 {
+                weight = whole(halves[1])?
+                if weight < 0 || weight > 1000000 { fail refuse("${c.name}: a weight must be between 0 and 1000000") }
+                weighted = true
+            }
+            total += weight.to_u64()
+            c.choices.push(move value)
+            c.weights.push(total)
+        }
+        if total == 0 { fail refuse("${c.name}: every weight is 0") }
+        if !weighted { c.weights = [] }
+        c.span = c.choices.len()
+        return
+    }
+    if p.args == .Text {
+        c.text = unquote(text)
+        return
+    }
+    let args = split_outside(text, ',')?
+    let want: u64 = match p.args {
+        .Count | .Start => 1,
+        .Decimals => if p.name == "float" { 3 } else { 2 },
+        _ => 2,
+    }
+    if p.args == .Nothing { fail refuse("${p.name} takes no arguments") }
+    if args.len() != want { fail refuse("${p.name} needs $want argument${if want == 1 { "" } else { "s" }}, such as ${p.usage}") }
+    match p.args {
+        .Range => set_range(mut c, whole(args[0])?, whole(args[1])?)?,
+        .Decimals => {
+            if want == 3 {
+                let places = whole(args[2])?
+                if places < 0 || places > 6 { fail refuse("${c.name}: decimal places must be between 0 and 6") }
+                c.places = places.to_u64()
+            }
+            set_range(mut c, scaled(args[0], c.places)?, scaled(args[1], c.places)?)?
+        }
+        .Dates => set_range(mut c, day(args[0])?, day(args[1])?)?,
+        .Times => set_range(mut c, day(args[0])? * 86400, day(args[1])? * 86400 + 86399)?,
+        .Start => c.lo = whole(args[0])?,
+        .Count => {
+            let n = whole(args[0])?
+            if n < 1 || n > 1000 { fail refuse("${c.name}: the length must be between 1 and 1000") }
+            if p.kind is .Words | .Paragraph { c.lo = n } else { c.span = n.to_u64() }
+        }
+        .Bell => {
+            c.mean = std.num.parse_f64(args[0].trim()) catch { _ => fail refuse("expected a number, found ${args[0].trim()}") }
+            c.sd = std.num.parse_f64(args[1].trim()) catch { _ => fail refuse("expected a number, found ${args[1].trim()}") }
+        }
+        .Nothing | .Choices | .Text => {}
+    }
+}
+
+/// The error for a provider that does not exist, with the nearest one that does.
+priv fn unknown_provider(name: str) -> SpecError {
+    let best: u64 = 4
+    let near = ""
+    for p in PROVIDERS {
+        if p.kind is .Ref | .Null { continue }
+        if std.text.damerau_levenshtein(name, p.name, 3) is .Some(d) {
+            if d < best && d < p.name.len() {
+                best = d
+                near = p.name.clone()
+            }
+        }
+    }
+    if near.is_empty() { refuse("unknown provider $name; fake-blood list shows them all") }
+    else { refuse("unknown provider $name; did you mean $near?") }
+}
+
+/// One `name:provider(arguments)?rate!`.
+pub fn parse_column(item: str, now: i64) -> Column fails { SpecError } {
+    let t = item.trim()
+    if t.is_empty() { fail refuse("a column is empty") }
+    let named = split_outside(t, ':')?
+    if named.len() > 2 { fail refuse("$t has more than one name") }
+    let rest = named[named.len() - 1].trim()
+    let unique = rest.ends_with("!")
+    if unique { rest = part_of(rest, 0, rest.len() - 1).trim() }
+    let nulls: u64 = 0
+    let marks = split_outside(rest, '?')?
+    if marks.len() > 2 { fail refuse("$t has more than one null rate") }
+    if marks.len() == 2 {
+        let rate = std.num.parse_f64(marks[1].trim()) catch { _ => fail refuse("$t: the null rate must be a number between 0 and 1") }
+        if !(rate >= 0.0 && rate <= 1.0) { fail refuse("$t: the null rate must be between 0 and 1") }
+        nulls = (rate * 1000000.0).round().to_u64()
+        rest = marks[0].trim()
+        if !unique && rest.ends_with("!") {
+            unique = true
+            rest = part_of(rest, 0, rest.len() - 1).trim()
+        }
+    }
+    let open = rest.find("(") ?? rest.len()
+    let provider = part_of(rest, 0, open).trim()
+    let .Some(p) = find_provider(provider) else { fail unknown_provider(provider) }
+    let name = if named.len() == 2 { unquote(named[0]) } else { provider.clone() }
+    if name.is_empty() { fail refuse("$t has an empty name") }
+    let c = column_of(name, p, now)
+    if open < rest.len() {
+        if !rest.ends_with(")") { fail refuse("$t is missing its closing )") }
+        apply_args(mut c, p, part_of(rest, open + 1, rest.len() - 1))?
+    } else if p.args == .Choices || p.args == .Text { fail refuse("$provider needs arguments, such as ${p.usage}") }
+    c.nulls_per_million = nulls
+    if unique { c.mode = .Unique }
+    c
+}
+
+/// Whether a kind's `span` counts its possible values, rather than its length.
+priv fn is_finite(c: Column) -> bool { c.span > 0 && !(c.kind is .Password | .Nanoid | .Hex) }
+
+/// Refuses a table whose unique columns cannot stay unique for all its rows.
+priv fn check_unique(t: Table) fails { SpecError } {
+    let last = t.start + t.rows
+    for c in t.columns {
+        if c.mode != .Unique || c.kind == .Ref { continue }
+        if c.kind == .Code {
+            let (n, _) = code_shape(c.max_len)
+            let span: u64 = 1
+            for _ in 0..n { span *= 36 }
+            if last > span { fail refuse("${t.name}.${c.name}: only $span codes fit, but $last rows need one each") }
+        } else if is_finite(c) {
+            if last > c.span { fail refuse("${t.name}.${c.name}: only ${c.span} different values exist, but $last rows need one each") }
+        } else if c.kind == .Const { fail refuse("${t.name}.${c.name}: a constant cannot be unique") }
+        else if c.max_len > 0 && c.max_len < digits_in(last) + 2 {
+            fail refuse("${t.name}.${c.name}: ${c.max_len} characters are too few for $last different values")
+        }
+    }
+}
+
+/// Gives every table and column its key, and settles the parts of a row that must agree.
+priv fn finish_plan(mut p: Plan) fails { SpecError } {
+    for t in 0..p.tables.len() {
+        let table_key = key_of(p.options.seed, p.tables[t].name)
+        p.tables[t].person_key = key_of(table_key, " person")
+        p.tables[t].place_key = key_of(table_key, " place")
+        p.tables[t].country_key = key_of(table_key, " country")
+        let countries_unique = false
+        for i in 0..p.tables[t].columns.len() {
+            let key = key_of(table_key, p.tables[t].columns[i].name)
+            p.tables[t].columns[i].key = key
+            if p.tables[t].columns[i].kind is .Country | .CountryCode && p.tables[t].columns[i].mode == .Unique { countries_unique = true }
+        }
+        if countries_unique {
+            for i in 0..p.tables[t].columns.len() {
+                if p.tables[t].columns[i].kind is .Country | .CountryCode { p.tables[t].columns[i].mode = .Unique }
+            }
+        }
+        check_unique(p.tables[t])?
+    }
+    prepare_heads(mut p)
+}
+
+/// A plan for one table described by a column spec.
+pub fn plan_columns(table: str, spec: str, rows: u64, options: Options) -> Plan fails { SpecError } {
+    if spec.trim().is_empty() { fail refuse("the column list is empty") }
+    if rows > 1000000000000 || options.start > 1000000000000 { fail refuse("rows and --start stop at 1000000000000") }
+    let columns: Vec<Column> = []
+    for item in split_outside(spec, ',')? {
+        let c = parse_column(item, options.now)?
+        for seen in columns { if seen.name == c.name { fail refuse("${c.name} is used twice; name one of them, as in other:${c.name}") } }
+        columns.push(move c)
+    }
+    let p = Plan { tables: [Table { name: table.clone(), columns, rows, start: options.start }], options }
+    finish_plan(mut p)?
+    p
+}

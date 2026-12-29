@@ -1,0 +1,194 @@
+namespace fake_blood
+
+// SPEC 6: whole databases from CREATE TABLE.
+
+priv const SHOP: str = """
+-- children first, on purpose
+CREATE TABLE order_items (
+  order_id BIGINT NOT NULL REFERENCES orders(id),
+  line_no  INT NOT NULL,
+  product_id UUID NOT NULL REFERENCES products,
+  quantity INT NOT NULL CHECK (quantity >= 1 AND quantity <= 5),
+  PRIMARY KEY (order_id, line_no)
+);
+CREATE TABLE IF NOT EXISTS public.users (
+  id BIGSERIAL PRIMARY KEY,
+  email VARCHAR(255) UNIQUE NOT NULL,
+  manager_id BIGINT REFERENCES users(id),
+  plan TEXT NOT NULL CHECK (plan IN ('free', 'pro')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE products (id UUID PRIMARY KEY, sku CHAR(8) UNIQUE, price NUMERIC(6,2) NOT NULL);
+CREATE TABLE orders (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, FOREIGN KEY (user_id) REFERENCES users (id));
+CREATE TABLE tags (id SERIAL PRIMARY KEY, name TEXT);
+CREATE TABLE product_tags (product_id UUID REFERENCES products(id), tag_id INT REFERENCES tags(id), PRIMARY KEY (product_id, tag_id));
+"""
+
+priv fn shop(rows: u64) -> Plan fails { SpecError } {
+    let o = Options { seed: 5, format: .Sql }
+    plan_schema(SHOP, rows, [], o)?
+}
+
+priv fn table_at(p: Plan, name: str) -> u64 {
+    for i in 0..p.tables.len() { if p.tables[i].name == name { return i } }
+    std.u64.MAX
+}
+
+priv fn col_at(p: Plan, t: u64, name: str) -> u64 {
+    for i in 0..p.tables[t].columns.len() { if p.tables[t].columns[i].name == name { return i } }
+    std.u64.MAX
+}
+
+test "parents come before children" {
+    let p = shop(10)?
+    assert p.tables.len() == 6
+    assert table_at(p, "users") < table_at(p, "orders")
+    assert table_at(p, "orders") < table_at(p, "order_items")
+    assert table_at(p, "products") < table_at(p, "order_items")
+    assert table_at(p, "tags") < table_at(p, "product_tags")
+}
+
+test "every foreign key exists in its parent" {
+    let p = shop(200)?
+    let items = table_at(p, "order_items")
+    let products = table_at(p, "products")
+    let ids: Set<str> = Set.new()
+    for r in 0..200 { ids.insert(cell_text(p, products, 0, r)) }
+    let c = col_at(p, items, "product_id")
+    for r in 0..200 { assert ids.contains(cell_text(p, items, c, r)) }
+}
+
+test "composite keys never repeat" {
+    let p = shop(300)?
+    for name in ["order_items", "product_tags"] {
+        let t = table_at(p, name)
+        let seen: Set<str> = Set.new()
+        for r in 0..300 { assert seen.insert("${cell_text(p, t, 0, r)}/${cell_text(p, t, 1, r)}") }
+    }
+}
+
+test "a join table can be filled completely and no further" {
+    let sql = "CREATE TABLE a (id SERIAL PRIMARY KEY); CREATE TABLE b (id SERIAL PRIMARY KEY); CREATE TABLE ab (a_id INT REFERENCES a, b_id INT REFERENCES b, PRIMARY KEY (a_id, b_id));"
+    let p = plan_schema(sql, 7, [("ab", 49)], Options {})?
+    let seen: Set<str> = Set.new()
+    for r in 0..49 { assert seen.insert("${cell_text(p, 2, 0, r)}/${cell_text(p, 2, 1, r)}") }
+    assert (try plan_schema(sql, 7, [("ab", 50)], Options {})) is .Err(_)
+}
+
+test "self references point backwards" {
+    let p = shop(100)?
+    let t = table_at(p, "users")
+    let c = col_at(p, t, "manager_id")
+    assert cell_is_null(p, t, c, 0)
+    for r in 1..100 {
+        if cell_is_null(p, t, c, r) { continue }
+        assert std.num.parse_u64(cell_text(p, t, c, r))? <= r
+    }
+}
+
+test "checks, lengths and precision hold" {
+    let p = shop(300)?
+    let u = table_at(p, "users")
+    let i = table_at(p, "order_items")
+    let pr = table_at(p, "products")
+    let skus: Set<str> = Set.new()
+    for r in 0..300 {
+        let plan = cell_text(p, u, col_at(p, u, "plan"), r)
+        assert plan == "free" || plan == "pro"
+        let q = std.num.parse_u64(cell_text(p, i, col_at(p, i, "quantity"), r))?
+        assert q >= 1 && q <= 5
+        let sku = cell_text(p, pr, 1, r)
+        assert sku.len() <= 8
+        if !cell_is_null(p, pr, 1, r) { assert skus.insert(sku) }
+        assert std.num.parse_f64(cell_text(p, pr, 2, r))? < 10000.0
+    }
+}
+
+test "enum types become choices" {
+    let p = plan_schema("CREATE TYPE mood AS ENUM ('ok', 'sad'); CREATE TABLE t (m mood NOT NULL);", 20, [], Options {})?
+    for r in 0..20 {
+        let m = cell_text(p, 0, 0, r)
+        assert m == "ok" || m == "sad"
+    }
+}
+
+test "a cycle is broken where null is allowed, or refused" {
+    let p = plan_schema("CREATE TABLE a (id SERIAL PRIMARY KEY, b_id INT REFERENCES b(id)); CREATE TABLE b (id SERIAL PRIMARY KEY, a_id INT NOT NULL REFERENCES a(id));", 5, [], Options {})?
+    assert p.tables[0].name == "a"
+    assert cell_is_null(p, 0, 1, 3)
+    assert p.warnings.len() == 1
+    assert (try plan_schema("CREATE TABLE a (id SERIAL PRIMARY KEY, b_id INT NOT NULL REFERENCES b(id)); CREATE TABLE b (id SERIAL PRIMARY KEY, a_id INT NOT NULL REFERENCES a(id));", 5, [], Options {})) is .Err(_)
+}
+
+test "serial columns move their sequence on" {
+    let p = shop(10)?
+    let s = plan_text(p)
+    assert s.starts_with("-- fake-blood")
+    assert s.contains("BEGIN;")
+    assert s.contains("setval(pg_get_serial_sequence('\"public\".\"users\"', 'id'), 10)")
+    assert s.trim().ends_with("COMMIT;")
+}
+
+test "a file without tables is refused" {
+    assert (try plan_schema("SELECT 1;", 5, [], Options {})) is .Err(_)
+}
+
+test "pg_dump's ALTER TABLE keys are followed" {
+    let sql = """
+CREATE TABLE public.a (id bigint NOT NULL, code character varying(12) NOT NULL);
+CREATE TABLE public.b (id integer NOT NULL, a_id bigint NOT NULL);
+ALTER TABLE ONLY public.a ALTER COLUMN id SET DEFAULT nextval('public.a_id_seq'::regclass);
+ALTER TABLE public.b ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME public.b_id_seq START WITH 1);
+ALTER TABLE ONLY public.a ADD CONSTRAINT a_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.a ADD CONSTRAINT a_code_key UNIQUE (code);
+ALTER TABLE ONLY public.b ADD CONSTRAINT b_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.b ADD CONSTRAINT b_a_fkey FOREIGN KEY (a_id) REFERENCES public.a(id) ON DELETE CASCADE;
+"""
+    let p = plan_schema(sql, 5, [], Options { seed: 1 })?
+    assert p.warnings.is_empty()
+    assert p.tables[0].name == "a" && p.tables[0].columns[0].serial
+    assert p.tables[0].columns[1].mode == .Unique
+    assert p.tables[1].overriding
+    assert p.tables[1].columns[1].kind == .Ref
+    for r in 0..5 { assert std.num.parse_u64(cell_text(p, 1, 1, r))? <= 5 }
+}
+
+test "an ALTER TABLE that cannot be followed says so" {
+    let p = plan_schema("CREATE TABLE a (id SERIAL PRIMARY KEY); ALTER TABLE a DROP COLUMN x;", 5, [], Options {})?
+    assert p.warnings.len() == 1
+}
+
+test "pg_dump's rewritten CHECKs are followed" {
+    let sql = """
+CREATE TABLE t (
+  plan text NOT NULL,
+  size character varying(9) NOT NULL,
+  q integer NOT NULL,
+  p numeric(8,2) NOT NULL,
+  s integer NOT NULL,
+  CONSTRAINT a CHECK ((plan = ANY (ARRAY['free'::text, 'pro'::text]))),
+  CONSTRAINT b CHECK (((size)::text = ANY ((ARRAY['S'::character varying, 'XL'::character varying])::text[]))),
+  CONSTRAINT c CHECK (((q >= 1) AND (q <= 5))),
+  CONSTRAINT d CHECK ((p > (0)::numeric)),
+  CONSTRAINT e CHECK ((s >= '-3'::integer) AND (s < 0))
+);
+"""
+    let p = plan_schema(sql, 200, [], Options { seed: 1 })?
+    assert p.warnings.is_empty()
+    for r in 0..200 {
+        let plan = cell_text(p, 0, 0, r)
+        let size = cell_text(p, 0, 1, r)
+        assert plan == "free" || plan == "pro"
+        assert size == "S" || size == "XL"
+        let q = std.num.parse_i64(cell_text(p, 0, 2, r))?
+        assert q >= 1 && q <= 5
+        assert std.num.parse_f64(cell_text(p, 0, 3, r))? > 0.0
+        let s = std.num.parse_i64(cell_text(p, 0, 4, r))?
+        assert s >= -3 && s < 0
+    }
+}
+
+test "a CHECK with OR is left out with a warning" {
+    let p = plan_schema("CREATE TABLE t (a INT CHECK (a > 5 OR a < 2));", 5, [], Options {})?
+    assert p.warnings.len() == 1
+}

@@ -1,0 +1,166 @@
+namespace fake_blood
+
+// SPEC 3 and 4: the shape and safety of single values.
+
+priv fn sample(spec: str, seed: u64, rows: u64) -> Vec<str> fails { SpecError } {
+    let p = plan_columns("t", spec, rows, Options { seed })?
+    [cell_text(p, 0, 0, r) for r in 0..rows]
+}
+
+priv fn digits_of(s: str) -> Vec<u64> {
+    let b: [u8] = s
+    [(c - '0').to_u64() for c in b if c >= '0' && c <= '9']
+}
+
+priv fn luhn_ok(s: str) -> bool {
+    let d = digits_of(s)
+    let sum: u64 = 0
+    for i in 0..d.len() {
+        let v = d[d.len() - 1 - i]
+        if i % 2 == 1 {
+            let w = v * 2
+            sum += if w > 9 { w - 9 } else { w }
+        } else { sum += v }
+    }
+    sum % 10 == 0
+}
+
+test "every provider gives a value in every locale" {
+    for l in LOCALES {
+        for k in PROVIDERS {
+            if k.kind is .Ref | .Null { continue }
+            let p = plan_columns("t", example_spec(k), 20, Options { seed: 3, locale: l })?
+            for r in 0..20 { assert cell_text(p, 0, 0, r).len() > 0 }
+        }
+    }
+}
+
+test "emails only use reserved domains" (seed: u64) {
+    for l in LOCALES {
+        let p = plan_columns("t", "email", 200, Options { seed, locale: l })?
+        for r in 0..200 {
+            let e = cell_text(p, 0, 0, r)
+            assert e.ends_with("@example.com") || e.ends_with("@example.org") || e.ends_with("@example.net")
+            let b: [u8] = e
+            for c in b { assert c < 128 && c != ' ' && c != '\'' }
+        }
+    }
+}
+
+test "cards pass the Luhn check and have 16 digits" (seed: u64) {
+    for c in sample("card", seed, 200)? {
+        assert digits_of(c).len() == 16
+        assert luhn_ok(c)
+    }
+}
+
+test "social security numbers are never issuable" (seed: u64) {
+    for s in sample("ssn", seed, 100)? { assert s.starts_with("666-") && s.len() == 11 }
+}
+
+test "US phone numbers are in the fiction range" (seed: u64) {
+    for s in sample("phone", seed, 100)? { assert s.contains("555-01") }
+}
+
+test "IBANs have a valid check number" (seed: u64) {
+    for s in sample("iban", seed, 100)? {
+        // Move the first four characters to the end; letters count as 10..35; the rest mod 97 is 1.
+        let m: u64 = 0
+        let b: [u8] = s
+        for i in 0..b.len() {
+            let c = b[(i + 4) % b.len()]
+            if c >= 'A' { m = (m * 100 + (c - 'A').to_u64() + 10) % 97 }
+            else { m = (m * 10 + (c - '0').to_u64()) % 97 }
+        }
+        assert m == 1
+    }
+}
+
+test "uuids carry their version and variant" (seed: u64) {
+    for s in sample("uuid", seed, 100)? {
+        assert s.len() == 36
+        assert s.byte(14) == '4'
+        let v = s.byte(19)
+        assert v == '8' || v == '9' || v == 'a' || v == 'b'
+    }
+    for s in sample("uuid7", seed, 100)? { assert s.byte(14) == '7' }
+}
+
+test "uuid7 and ulid sort by row" {
+    for spec in ["uuid7", "ulid"] {
+        let v = sample(spec, 5, 500)?
+        for i in 1..500 { assert v[i - 1] < v[i] }
+    }
+}
+
+test "integers stay in range and reach both ends" {
+    let lo = false
+    let hi = false
+    for s in sample("int(-3,3)", 1, 500)? {
+        let v = std.num.parse_i64(s)?
+        assert v >= -3 && v <= 3
+        if v == -3 { lo = true }
+        if v == 3 { hi = true }
+    }
+    assert lo && hi
+}
+
+test "floats have the places asked for" {
+    for s in sample("float(-1.5,2.5,3)", 1, 300)? {
+        let v = std.num.parse_f64(s)?
+        assert v >= -1.5 && v <= 2.5
+        assert s.byte(s.len() - 4) == '.'
+    }
+}
+
+test "patterns replace # and @ and keep the rest" {
+    for s in sample("pattern('SKU-##/@@')", 1, 50)? {
+        assert s.len() == 9 && s.starts_with("SKU-") && s.byte(6) == '/'
+        assert s.byte(4) >= '0' && s.byte(4) <= '9'
+        assert s.byte(7) >= 'A' && s.byte(7) <= 'Z'
+    }
+}
+
+test "weighted choices follow their weights" {
+    let a: u64 = 0
+    for s in sample("enum(a=9|b=1)", 1, 10000)? { if s == "a" { a += 1 } }
+    assert a > 8800 && a < 9200
+}
+
+test "blood types follow the population" {
+    let o: u64 = 0
+    for s in sample("blood_type", 1, 20000)? { if s == "O+" { o += 1 } }
+    // 37.4% of the US population.
+    assert o > 7100 && o < 7900
+}
+
+test "dates respect their bounds" {
+    for s in sample("date(2024-02-28,2024-03-01)", 1, 100)? {
+        assert s == "2024-02-28" || s == "2024-02-29" || s == "2024-03-01"
+    }
+}
+
+test "relative dates count from now" {
+    let p = plan_columns("t", "date", 300, Options { seed: 1, now: parse_date("2010-06-01") ?? 0 })?
+    for r in 0..300 { assert cell_text(p, 0, 0, r) <= "2010-06-01" }
+}
+
+test "nulls come at the rate asked for" {
+    let p = plan_columns("t", "email?0.25", 10000, Options { seed: 2 })?
+    let n: u64 = 0
+    for r in 0..10000 { if is_null(p.tables[0].columns[0], r) { n += 1 } }
+    assert n > 2300 && n < 2700
+}
+
+test "the Faker value API moves on and repeats from its seed" {
+    let a = Faker.new(42)
+    let b = Faker.new(42)
+    let first = a.name()
+    assert first == b.name()
+    assert a.name() != first
+    let who = a.person()
+    assert who.name.contains(who.last_name)
+    assert who.email.contains("@example.")
+    let u = a.uuid()
+    assert u.len() == 36
+}

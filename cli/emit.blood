@@ -1,0 +1,45 @@
+/// Makes a plan's rows on every core and writes them in order.
+namespace fake_blood_cli
+
+/// Whole inserts, so threads never share a SQL statement.
+priv const CHUNK_ROWS: u64 = fake_blood.INSERT_ROWS
+priv const LANES_PER_THREAD: u64 = 4
+
+/// Hands the whole plan to `sink` in order, holding only a few chunks at a time. Stops, answering
+/// false, as soon as `sink` answers false.
+pub fn emit_plan(p: fake_blood.Plan, sink: [u8] -> bool) -> bool needs { std.tasks.Tasks } {
+    let edge = std.bytes.Bytes.new()
+    fake_blood.open_plan(mut edge, p)
+    let width = std.tasks.Tasks.width()
+    let lanes = if width == 1 { 1 } else { width * LANES_PER_THREAD }
+    let bufs = [std.bytes.Bytes.new() for _ in 0..lanes]
+    for t in 0..p.tables.len() {
+        fake_blood.open_table(mut edge, p, t)
+        let rows = p.tables[t].rows
+        let done: u64 = 0
+        while done < rows {
+            if !sink(edge.view_of()) { return false }
+            edge.clear()
+            let base = done
+            let chunks = std.num.min((rows - base - 1) / CHUNK_ROWS + 1, lanes)
+            if chunks == 1 {
+                bufs[0].clear()
+                fake_blood.render_rows(mut bufs[0], p, t, base, std.num.min(base + CHUNK_ROWS, rows))
+            } else {
+                std.tasks.par_for_chunks_mut(mut bufs.slice_mut(0, chunks), 1) { i, mut part =>
+                    // Work on a buffer of this thread's own: the lanes' headers share cache lines.
+                    let mine = std.mem.take(mut part[0])
+                    mine.clear()
+                    let from = base + i * CHUNK_ROWS
+                    fake_blood.render_rows(mut mine, p, t, from, std.num.min(from + CHUNK_ROWS, rows))
+                    part[0] = move mine
+                }
+            }
+            for i in 0..chunks { if !sink(bufs[i].view_of()) { return false } }
+            done = std.num.min(base + chunks * CHUNK_ROWS, rows)
+        }
+        fake_blood.close_table(mut edge, p, t)
+    }
+    fake_blood.close_plan(mut edge, p)
+    sink(edge.view_of())
+}

@@ -1,0 +1,219 @@
+/// Rows in CSV, TSV, JSON, JSON Lines and SQL.
+namespace fake_blood
+
+/// Rows in one SQL insert.
+pub const INSERT_ROWS: u64 = 1000
+
+/// Whether `text` holds a byte that `f` has to escape.
+priv fn needs_escape(text: [u8], f: Format, d: Dialect) -> bool {
+    match f {
+        .Csv => { for c in text { if c == '"' || c == ',' || c == '\n' || c == '\r' { return true } } }
+        .Tsv => { for c in text { if c < 32 || c == '\\' { return true } } }
+        .Json | .Jsonl => { for c in text { if c < 32 || c == '"' || c == '\\' { return true } } }
+        .Sql => { for c in text { if c == '\'' || (c == '\\' && d == .Mysql) { return true } } }
+        .Bare => {}
+    }
+    false
+}
+
+/// Doubles or backslashes what `f` needs escaped in `out` from `at` on. Most text needs nothing.
+priv fn escape_from(mut out: std.bytes.Bytes, at: u64, f: Format, d: Dialect) {
+    if !needs_escape(out.view_range(at, out.len()), f, d) { return }
+    let raw = std.bytes.Bytes.new()
+    raw.push_bytes(out.view_range(at, out.len()))
+    out.truncate(at)
+    if f == .Csv { out.push_byte('"') }
+    for i in 0..raw.len() {
+        let c = raw.byte(i)
+        match f {
+            .Csv => {
+                if c == '"' { out.push_byte('"') }
+                out.push_byte(c)
+            }
+            .Tsv => {
+                if c == '\t' { out.push_str("\\t") }
+                else if c == '\n' { out.push_str("\\n") }
+                else if c == '\r' { out.push_str("\\r") }
+                else if c == '\\' { out.push_str("\\\\") }
+                else { out.push_byte(c) }
+            }
+            .Json | .Jsonl => {
+                if c < 32 {
+                    out.push_str("\\u00")
+                    out.push_hex(c.to_u64(), 2, .Lower)
+                } else {
+                    if c == '"' || c == '\\' { out.push_byte('\\') }
+                    out.push_byte(c)
+                }
+            }
+            .Sql => {
+                if c == '\'' || (c == '\\' && d == .Mysql) { out.push_byte(c) }
+                out.push_byte(c)
+            }
+            .Bare => out.push_byte(c),
+        }
+    }
+    if f == .Csv { out.push_byte('"') }
+}
+
+@inline
+priv fn quote_of(f: Format) -> u8 {
+    match f {
+        .Json | .Jsonl => '"',
+        .Sql => '\'',
+        .Csv | .Tsv | .Bare => 0,
+    }
+}
+
+priv fn render_cell(mut out: std.bytes.Bytes, p: Plan, t: u64, i: u64, shape: Shape, row: u64) {
+    let f = p.options.format
+    if cell_is_null(p, t, i, row) {
+        match f {
+            .Json | .Jsonl => out.push_str("null"),
+            .Sql => out.push_str("NULL"),
+            .Csv | .Tsv | .Bare => {}
+        }
+        return
+    }
+    let quote = if shape is .Number | .Truth { 0u8 } else { quote_of(f) }
+    if quote != 0 { out.push_byte(quote) }
+    let at = out.len()
+    push_cell(mut out, p, t, i, row)
+    if shape == .Text { escape_from(mut out, at, f, p.options.dialect) }
+    if quote != 0 { out.push_byte(quote) }
+}
+
+/// Rows `from..to` of table `t`, counted from the table's first row, with everything between them.
+pub fn render_rows(mut out: std.bytes.Bytes, p: Plan, t: u64, from: u64, to: u64) {
+    let table: view Table = p.tables[t]
+    let f = p.options.format
+    let n = table.columns.len()
+    for r in from..to {
+        match f {
+            .Csv | .Tsv | .Bare => {}
+            .Jsonl => out.push_byte('{'),
+            .Json => out.push_str(if r == 0 { "{" } else { ",\n{" }),
+            .Sql => {
+                if r % INSERT_ROWS == 0 { out.push_str(table.sql_head) }
+                out.push_byte('(')
+            }
+        }
+        for i in 0..n {
+            match f {
+                .Csv => { if i > 0 { out.push_byte(',') } }
+                .Tsv | .Bare => { if i > 0 { out.push_byte('\t') } }
+                .Sql => { if i > 0 { out.push_str(", ") } }
+                .Json | .Jsonl => {
+                    if i > 0 { out.push_byte(',') }
+                    out.push_str(table.columns[i].json_key)
+                }
+            }
+            render_cell(mut out, p, t, i, cell_shape(p, t, i), table.start + r)
+        }
+        match f {
+            .Csv | .Tsv | .Bare => out.push_byte('\n'),
+            .Jsonl => out.push_str("}\n"),
+            .Json => out.push_byte('}'),
+            .Sql => out.push_str(if r % INSERT_ROWS == INSERT_ROWS - 1 || r + 1 == table.rows { ");\n" } else { "),\n" }),
+        }
+    }
+}
+
+priv fn push_quoted_name(mut out: std.bytes.Bytes, name: str, d: Dialect) {
+    let q: u8 = if d == .Mysql { '`' } else { '"' }
+    out.push_byte(q)
+    let b: [u8] = name
+    for c in b {
+        if c == q { out.push_byte(q) }
+        out.push_byte(c)
+    }
+    out.push_byte(q)
+}
+
+priv fn push_table_name(mut out: std.bytes.Bytes, t: Table, d: Dialect) {
+    if !t.schema.is_empty() {
+        push_quoted_name(mut out, t.schema, d)
+        out.push_byte('.')
+    }
+    push_quoted_name(mut out, t.name, d)
+}
+
+/// Works out the text around every row once, before any row is made.
+priv fn prepare_heads(mut p: Plan) {
+    let d = p.options.dialect
+    for t in 0..p.tables.len() {
+        let head = std.bytes.Bytes.new()
+        head.push_str("INSERT INTO ")
+        push_table_name(mut head, p.tables[t], d)
+        head.push_str(" (")
+        for i in 0..p.tables[t].columns.len() {
+            if i > 0 { head.push_str(", ") }
+            push_quoted_name(mut head, p.tables[t].columns[i].name, d)
+            let key = std.bytes.Bytes.new()
+            key.push_str(p.tables[t].columns[i].name)
+            escape_from(mut key, 0, .Json, d)
+            let text = key.into_str_lossy()
+            p.tables[t].columns[i].json_key = "\"$text\":"
+        }
+        head.push_str(if p.tables[t].overriding && d == .Postgres { ") OVERRIDING SYSTEM VALUE VALUES\n" } else { ") VALUES\n" })
+        p.tables[t].sql_head = head.into_str_lossy()
+    }
+}
+
+/// What comes before every table: a comment and `BEGIN` for a database, else nothing.
+pub fn open_plan(mut out: std.bytes.Bytes, p: Plan) {
+    if !p.database { return }
+    out.push_str("-- fake-blood $VERSION, seed ${p.options.seed}\n")
+    for w in p.warnings { out.push_str("-- note: $w\n") }
+    out.push_str(if p.options.dialect == .Mysql { "START TRANSACTION;\n" } else { "BEGIN;\n" })
+}
+
+/// What comes before table `t`'s rows, such as a CSV header.
+pub fn open_table(mut out: std.bytes.Bytes, p: Plan, t: u64) {
+    match p.options.format {
+        .Csv | .Tsv => {
+            let gap: u8 = if p.options.format == .Csv { ',' } else { '\t' }
+            for i in 0..p.tables[t].columns.len() {
+                if i > 0 { out.push_byte(gap) }
+                let at = out.len()
+                out.push_str(p.tables[t].columns[i].name)
+                escape_from(mut out, at, p.options.format, p.options.dialect)
+            }
+            out.push_byte('\n')
+        }
+        .Json => out.push_str("[\n"),
+        .Jsonl | .Sql | .Bare => {}
+    }
+}
+
+/// What comes after table `t`'s rows, such as `]` or a sequence's new position.
+pub fn close_table(mut out: std.bytes.Bytes, p: Plan, t: u64) {
+    if p.options.format == .Json { out.push_str("\n]\n") }
+    if !p.database || p.options.dialect != .Postgres { return }
+    let table: view Table = p.tables[t]
+    if table.rows == 0 { return }
+    for c in table.columns {
+        if !c.serial { continue }
+        let name = std.bytes.Bytes.new()
+        push_table_name(mut name, table, .Postgres)
+        escape_from(mut name, 0, .Sql, .Postgres)
+        let column = c.name.replace("'", "''")
+        out.push_str("SELECT setval(pg_get_serial_sequence('${name.into_str_lossy()}', '$column'), ${c.lo + (table.start + table.rows - 1).to_i64()});\n")
+    }
+}
+
+/// What comes after every table.
+pub fn close_plan(mut out: std.bytes.Bytes, p: Plan) { if p.database { out.push_str("COMMIT;\n") } }
+
+/// The whole plan as one string, made on the calling thread; for tests and small jobs.
+pub fn plan_text(p: Plan) -> str {
+    let out = std.bytes.Bytes.new()
+    open_plan(mut out, p)
+    for t in 0..p.tables.len() {
+        open_table(mut out, p, t)
+        render_rows(mut out, p, t, 0, p.tables[t].rows)
+        close_table(mut out, p, t)
+    }
+    close_plan(mut out, p)
+    out.into_str_lossy()
+}

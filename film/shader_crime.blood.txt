@@ -1,0 +1,376 @@
+/// The crime scene: every picture in the fake-blood film that is not type. One kernel paints the
+/// frame; `params[0]` picks the set. Lengths are canvas points (960 x 540).
+namespace bloodshot.gpu
+
+pub const CUSTOM_SHADER_CRIME: u32 = 40u32
+pub const CUSTOM_SHADER_PRINT: u32 = 41u32
+pub const CUSTOM_SHADER_CORD: u32 = 42u32
+
+priv const CRIME_COMMON: str = "
+inline float cr_sq(float x) { return x*x; }
+inline float cr_hash(float2 c, uint salt) {
+    uint a = uint(int(floor(c.x)) + 32768);
+    uint b = uint(int(floor(c.y)) + 32768);
+    return bm_u01(bm_hash32(a*73856093u ^ b*19349663u ^ salt*83492791u));
+}
+inline float cr_noise(float2 p) {
+    float2 i = floor(p);
+    float2 f = p - i;
+    f = f*f*(3.0f - 2.0f*f);
+    float a = cr_hash(i, 1u);
+    float b = cr_hash(i + float2(1.0f, 0.0f), 1u);
+    float c = cr_hash(i + float2(0.0f, 1.0f), 1u);
+    float d = cr_hash(i + float2(1.0f, 1.0f), 1u);
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+inline float cr_fbm(float2 p) {
+    float v = 0.0f;
+    float a = 0.5f;
+    for (int i = 0; i < 4; ++i) {
+        v += a*cr_noise(p);
+        p = float2(1.62f*p.x + 1.18f*p.y, 1.62f*p.y - 1.18f*p.x) + 7.3f;
+        a *= 0.5f;
+    }
+    return v;
+}
+inline float cr_box(float2 p, float2 b, float r) {
+    float2 d = abs(p) - b + r;
+    return length(max(d, float2(0.0f))) + min(max(d.x, d.y), 0.0f) - r;
+}
+"
+
+priv const CRIME_MSL: str = "${CRIME_COMMON}
+inline float3 cr_smoke(float2 q, float t, float amount, float2 lamp, float reach) {
+    float2 p = q/210.0f;
+    float2 w = float2(cr_fbm(p + float2(0.0f, 0.10f*t)), cr_fbm(p + float2(5.2f, 1.3f - 0.08f*t)));
+    float n = cr_fbm(p + 2.3f*w + float2(0.05f*t, 0.0f));
+    float body = smoothstep(0.38f, 0.78f, n);
+    float2 d = (q - lamp)/max(reach, 1.0f);
+    float light = exp(-dot(d, d));
+    float3 wine = float3(0.022f, 0.0010f, 0.0024f);
+    float3 hot = float3(0.250f, 0.0085f, 0.013f);
+    return amount*(body*(wine + hot*light) + 0.14f*hot*light*light);
+}
+
+/// What a wet red surface sees when it looks along n: two soft boxes, a red room and a rim.
+inline float3 cr_studio(float3 n) {
+    float key = smoothstep(0.90f, 0.965f, dot(n, float3(-0.50f, -0.56f, 0.66f))) + 0.10f*smoothstep(0.55f, 0.95f, dot(n, float3(-0.50f, -0.56f, 0.66f)));
+    float strip = exp(-cr_sq((n.x - 0.62f)*7.0f))*smoothstep(-0.75f, 0.1f, -n.y)*smoothstep(-0.9f, -0.2f, n.y + 0.4f);
+    float3 c = float3(0.075f, 0.002f, 0.005f)*(1.2f - 0.7f*n.y);
+    c += float3(1.05f, 0.80f, 0.76f)*key*1.1f;
+    c += float3(0.95f, 0.32f, 0.28f)*strip*0.7f;
+    return c;
+}
+
+inline float4 cr_drop(float2 p, float r, float stretch) {
+    // A falling drop is a ball, a little longer than wide, with a trace of a tail.
+    float2 q = float2(p.x*(1.0f + 0.24f*stretch), p.y/(1.0f + 0.34f*stretch));
+    float tail = stretch*smoothstep(0.0f, -1.6f*r, q.y);
+    q.x *= 1.0f + 1.5f*tail;
+    float d = length(q)/r;
+    float cover = saturate((1.0f - d)*r*0.9f);
+    if (cover <= 0.0f) return float4(0.0f);
+    float3 n = float3(q/r, sqrt(saturate(1.0f - d*d)));
+    float fres = 0.05f + 0.95f*pow(1.0f - n.z, 3.0f);
+    float3 deep = float3(0.190f, 0.0035f, 0.007f)*(0.25f + 0.9f*n.z);
+    // Light gathers on the far side of a ball of liquid.
+    float glowing = exp(-3.2f*dot(n.xy - float2(0.30f, 0.52f), n.xy - float2(0.30f, 0.52f)));
+    float3 c = deep + float3(0.80f, 0.026f, 0.024f)*glowing*0.8f;
+    c += cr_studio(n)*(0.62f + fres);
+    c += float3(1.0f, 0.10f, 0.09f)*pow(1.0f - n.z, 4.0f)*0.55f;
+    return float4(c, cover);
+}
+
+
+inline float cr_ring(float r, float age, float power) {
+    if (age <= 0.0f) return 0.0f;
+    float front = 215.0f*age;
+    float packet = exp(-cr_sq((r - front*0.72f)/(26.0f + 60.0f*age)));
+    return power*sin(0.150f*(r - front))*packet*exp(-0.85f*age)/(1.0f + 0.006f*r);
+}
+
+inline float3 cr_person(float2 p, float id, float lit) {
+    // A mug shot: head, hair and shoulders in three tones.
+    float wide = 0.80f + 0.34f*fract(id*17.13f);
+    float hairy = fract(id*5.77f);
+    float head = length(float2(p.x/(0.205f*wide), (p.y + 0.10f)/0.255f)) - 1.0f;
+    float hair = length(float2(p.x/(0.225f*wide + 0.045f*hairy), (p.y + 0.175f - 0.12f*hairy)/(0.225f + 0.19f*hairy))) - 1.0f;
+    float body = length(float2(p.x/(0.44f + 0.07f*wide), (p.y - 0.56f)/0.36f)) - 1.0f;
+    float neck = max(abs(p.x) - 0.085f*wide, abs(p.y - 0.17f) - 0.12f);
+    float3 c = float3(0.105f, 0.0052f, 0.0072f)*(1.15f - 0.9f*length(p));
+    c = mix(c, float3(0.020f, 0.0010f, 0.0018f), saturate(-hair*26.0f));
+    c = mix(c, float3(0.130f, 0.0070f, 0.0095f)*(0.6f + saturate(0.6f - 2.0f*p.x)), saturate(-body*30.0f));
+    c = mix(c, float3(0.150f, 0.0095f, 0.011f), saturate(-neck*60.0f));
+    float side = saturate(0.5f - 3.0f*p.x);
+    float3 skin = mix(float3(0.075f, 0.004f, 0.006f), float3(0.46f, 0.040f, 0.034f), smoothstep(0.35f, 1.0f, side));
+    c = mix(c, skin, saturate(-head*26.0f));
+    // Hair falls over the brow, and the eyes stay in the dark.
+    float fringe = p.y + 0.215f + 0.07f*hairy - 0.32f*p.x*(hairy - 0.5f);
+    c = mix(c, float3(0.020f, 0.0010f, 0.0018f), saturate(-head*26.0f)*saturate(-fringe*22.0f));
+    float brow = exp(-cr_sq((p.y + 0.110f)/0.022f))*smoothstep(0.052f, 0.020f, abs(abs(p.x) - 0.078f));
+    float mouth = exp(-cr_sq((p.y - 0.045f)/0.010f))*smoothstep(0.060f, 0.030f, abs(p.x));
+    float nose = exp(-cr_sq((p.x - 0.022f)/0.014f))*smoothstep(-0.09f, -0.02f, p.y)*smoothstep(0.0f, -0.03f, p.y);
+    c *= 1.0f - saturate(0.80f*brow + 0.55f*mouth + 0.40f*nose)*saturate(-head*26.0f);
+    return c*lit;
+}
+
+inline float3 cr_card(float2 p, float2 id, float zoom, float3 ground, float lit, float person, float lines) {
+    // p runs over one card of 1.5 x 1; zoom is that card's height in device pixels.
+    float d = cr_box(p, float2(0.68f, 0.43f), 0.035f);
+    float inside = saturate(0.5f - d*zoom);
+    if (inside <= 0.0f) return ground;
+    float3 face = float3(0.021f, 0.0012f, 0.0024f)*lit;
+    float edge = saturate(1.0f - abs(d)*zoom*0.8f)*lit;
+    float seed = cr_hash(id, 7u);
+    float2 f = p - float2(-0.42f, 0.0f);
+    float photo = cr_box(f, float2(0.19f, 0.33f), 0.012f);
+    if (photo*zoom < 0.5f) {
+        float3 who = cr_person(f/0.62f, seed, lit)*person + face*(1.0f - person);
+        face = mix(face, who, saturate(0.5f - photo*zoom));
+    }
+    // Lines of type become a tone once they are too small to be lines.
+    float detail = smoothstep(26.0f, 70.0f, zoom);
+    float y = (p.y + 0.27f)/0.125f;
+    float row = floor(y);
+    if (lines > 0.0f && row >= 0.0f && row < 5.0f && p.x > -0.16f) {
+        float len = 0.28f + 0.42f*cr_hash(id*7.0f + float2(row, 3.0f), 9u);
+        float ink = saturate((0.17f - abs(y - row - 0.42f))*zoom*0.125f + 0.5f)*saturate((len - (p.x + 0.13f))*zoom)*saturate((p.x + 0.13f)*zoom);
+        float3 tone = row < 0.5f ? float3(0.80f, 0.11f, 0.09f) : float3(0.30f, 0.026f, 0.026f);
+        face += lines*tone*lit*mix(0.30f, ink, detail)*smoothstep(8.0f, 26.0f, zoom);
+    }
+    float3 c = mix(ground, face, inside);
+    return c + float3(0.62f, 0.055f, 0.05f)*edge*0.55f;
+}
+
+kernel void crime_pass(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]], uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= u.rw || gid.y >= u.rh) return;
+    uint2 xy = uint2(u.x0, u.y0) + gid;
+    if (xy.x >= u.w || xy.y >= u.h) return;
+    float px = u.scale;
+    float2 q = (float2(xy) + 0.5f)/px;
+    float t = u.time_s;
+    int mode = int(u.params[0] + 0.5f);
+    float3 c = float3(0.0f);
+    if (mode == 0) {
+        c = cr_smoke(q, t, u.params[1], float2(u.params[2], u.params[3]), u.params[4]);
+    }
+    if (mode == 1) {
+        // The pool. 1 horizon, 2 drop y, 3 drop radius, 4 and 5 ripple ages, 6 light, 7 stretch, 8 contact y.
+        float horizon = u.params[1];
+        float2 hit = float2(480.0f, u.params[8]);
+        float2 drop = float2(480.0f, u.params[2]);
+        if (q.y < horizon) {
+            c = cr_smoke(q, t, 0.55f*u.params[6], float2(480.0f, horizon - 40.0f), 330.0f);
+            c += float3(0.30f, 0.010f, 0.014f)*u.params[6]*exp(-(horizon - q.y)/26.0f)*exp(-cr_sq((q.x - 480.0f)/420.0f));
+        } else {
+            float squash = 3.6f;
+            float2 v = float2(q.x - hit.x, (q.y - hit.y)*squash);
+            float r = max(length(v), 0.5f);
+            float e = 1.5f;
+            float h0 = cr_ring(r, u.params[4], 1.0f) + cr_ring(r, u.params[5], 1.0f);
+            float h1 = cr_ring(r + e, u.params[4], 1.0f) + cr_ring(r + e, u.params[5], 1.0f);
+            float slope = (h1 - h0)/e*5.2f;
+            float2 dir = v/r;
+            float calm = 0.030f*(cr_noise(float2(q.x*0.020f, q.y*0.085f) + float2(0.0f, 0.55f*t)) - 0.5f);
+            float nx = slope*dir.x + calm;
+            float ny = slope*dir.y + calm;
+            float down = (q.y - horizon)/(540.0f - horizon);
+            float3 sky = float3(0.27f, 0.008f, 0.011f)*exp(-cr_sq((q.x - 480.0f + 900.0f*nx)/330.0f))*exp(-4.4f*saturate(down + 1.5f*ny));
+            float3 body = float3(0.022f, 0.0008f, 0.0016f)*(1.0f - 0.55f*down);
+            c = (body + sky)*u.params[6];
+            float glint = pow(saturate(0.5f + 2.6f*ny + 0.9f*nx), 9.0f);
+            float still = pow(0.5f, 9.0f);
+            c += float3(1.0f, 0.34f, 0.29f)*max(0.0f, glint - 2.0f*still)*u.params[6]*exp(-0.0034f*r);
+            // The drop, seen in the pool beneath itself.
+            float2 m = float2(q.x + 150.0f*nx, 2.0f*horizon + 0.78f*(hit.y - horizon) - q.y + 110.0f*ny);
+            if (u.params[3] > 0.0f) {
+                float4 ghost = cr_drop(float2(m.x - drop.x, m.y - drop.y), u.params[3], u.params[7]);
+                c = mix(c, ghost.rgb*0.42f, ghost.a*0.8f);
+            }
+        }
+        if (u.params[3] > 0.0f) {
+            float2 d = q - drop;
+            float r = length(d)/u.params[3];
+            c += float3(0.30f, 0.010f, 0.012f)*exp(-1.1f*r)*u.params[6];
+            float4 ball = cr_drop(d, u.params[3], u.params[7]);
+            c = mix(c, ball.rgb, ball.a);
+        }
+    }
+    if (mode == 2) {
+        // The wall of suspects. 1 card height, 2 and 3 centre in cards, 4 reach of the light, 5 brightness, 6 portrait, 7 hero.
+        float size = u.params[1];
+        float2 g = float2((q.x - 480.0f)/size/1.5f + u.params[2], (q.y - 270.0f)/size + u.params[3]);
+        float2 id = floor(g + 0.5f);
+        float2 p = (g - id)*float2(1.5f, 1.0f);
+        float far = length(id*float2(1.5f, 1.0f));
+        float lit = smoothstep(u.params[4], u.params[4]*0.62f, far);
+        lit *= 0.42f + 0.58f*cr_hash(id, 3u);
+        float wave = exp(-cr_sq((far - u.params[4]*0.72f)/(0.10f*u.params[4] + 0.5f)));
+        lit += 1.1f*wave;
+        bool hero = abs(id.x) + abs(id.y) < 0.5f;
+        if (hero) lit = u.params[7];
+        float3 ground = float3(0.0055f, 0.0004f, 0.0008f);
+        c = cr_card(p, id, size*px, ground, lit, hero ? u.params[6] : 1.0f, hero ? u.params[8] : 1.0f)*u.params[5];
+        float2 e = (q - float2(480.0f, 270.0f))/float2(620.0f, 390.0f);
+        c *= exp(-0.75f*dot(e, e));
+    }
+    if (mode == 3) {
+        // Five vials. 4..8 are how full, 9 is each stream's strength, 10 the last drip's fall, 11 light.
+        c = cr_smoke(q, t, 0.30f, float2(480.0f, 330.0f), 420.0f);
+        for (int i = 0; i < 5; ++i) {
+            float cx = 176.0f + 152.0f*float(i);
+            float2 p = q - float2(cx, 292.0f);
+            if (abs(p.x) > 74.0f) continue;
+            float level = clamp(u.params[4 + i], 0.0f, 1.0f);
+            float ours = i == 0 ? 1.0f : 0.0f;
+            float wall = cr_box(p, float2(34.0f, 128.0f), 33.0f);
+            float inner = cr_box(p, float2(29.5f, 123.5f), 29.0f);
+            float open = p.y < -96.0f ? 1.0f : 0.0f;
+            float2 straight = float2(abs(p.x) - 34.0f, -p.y - 134.0f);
+            if (open > 0.5f) {
+                wall = max(straight.x, straight.y);
+                inner = max(abs(p.x) - 29.5f, -p.y - 134.0f);
+            }
+            float top = 122.0f - 206.0f*level;
+            float slosh = 1.6f*sin(p.x*0.11f + 5.0f*t + float(i))*u.params[9];
+            float under = saturate((p.y - top - slosh)*px*0.7f)*saturate(-inner*px)*step(0.0005f, level);
+            float round = p.x/29.5f;
+            float depth = saturate((p.y - top)/206.0f);
+            float3 red = mix(float3(0.62f, 0.020f, 0.022f), float3(0.20f, 0.004f, 0.009f), depth);
+            red = mix(red*0.62f, red*1.55f, ours);
+            red *= 0.38f + 0.85f*sqrt(saturate(1.0f - round*round));
+            float bubble = cr_noise(float2(p.x*0.23f, p.y*0.23f + 3.4f*t*(0.5f + u.params[9])) + float(i)*9.0f);
+            red += float3(0.50f, 0.05f, 0.05f)*0.5f*smoothstep(0.84f, 0.99f, bubble)*(0.25f + u.params[9]);
+            c = mix(c, red, under);
+            // The skin of the liquid, an ellipse seen slightly from above.
+            float skin = length(float2(p.x/29.0f, (p.y - top - slosh)/5.0f));
+            c = mix(c, float3(0.95f, 0.10f, 0.085f)*(0.55f + 0.75f*ours), saturate((1.0f - skin)*9.0f)*step(0.0005f, level));
+            // Glass: bright at the edges, one long highlight, a lip.
+            float rim = exp(-cr_sq(wall/1.7f)) + 0.34f*exp(-abs(wall)/6.5f)*step(wall, 0.0f);
+            if (straight.y > -1.0f && open > 0.5f) rim = 0.0f;
+            c += float3(0.66f, 0.110f, 0.095f)*rim*0.62f*u.params[11];
+            float shine = exp(-cr_sq((p.x + 19.0f)/3.0f))*smoothstep(-128.0f, -104.0f, p.y)*smoothstep(104.0f, 60.0f, p.y);
+            c += float3(1.0f, 0.62f, 0.57f)*shine*0.27f*u.params[11];
+            float lip = length(float2(p.x/38.0f, (p.y + 134.0f)/6.5f));
+            c += float3(0.85f, 0.19f, 0.16f)*exp(-cr_sq((lip - 1.0f)*7.0f))*0.75f*u.params[11];
+            // What is still being poured.
+            float pour = level < 0.9995f && level > 0.0f ? u.params[9] : 0.0f;
+            if (i < 4) {
+                // The dropper it runs from.
+                float tip = cr_box(p - float2(0.0f, -186.0f), float2(4.2f + 0.10f*saturate(-(p.y + 180.0f))*20.0f, 17.0f), 3.0f);
+                c += float3(0.70f, 0.13f, 0.11f)*exp(-cr_sq(tip/1.3f))*0.6f;
+                c = mix(c, float3(0.42f, 0.014f, 0.016f), 0.8f*saturate(-tip - 0.6f)*step(0.001f, pour + (i == 0 ? 0.0f : 0.0f)));
+            }
+            if (i < 4 && pour > 0.0f && p.y < top && p.y > -170.0f) {
+                float wide = i < 3 ? 2.6f : 1.1f;
+                float s = saturate((wide - abs(p.x + 0.6f*sin(p.y*0.05f + 9.0f*t)))*px + 0.5f);
+                c = mix(c, float3(0.70f, 0.030f, 0.030f), s*pour);
+            }
+            if (i == 4 && u.params[10] > 0.0f) {
+                float fall = u.params[10];
+                float y = mix(-168.0f, top, fall*fall);
+                float tip = cr_box(p - float2(0.0f, -186.0f), float2(4.2f, 17.0f), 3.0f);
+                c += float3(0.70f, 0.13f, 0.11f)*exp(-cr_sq(tip/1.3f))*0.6f;
+                float4 ball = cr_drop(p - float2(0.0f, y), 6.5f, 0.55f*fall);
+                c = mix(c, ball.rgb*1.25f, ball.a*step(y, top - 1.0f));
+            }
+        }
+        c *= u.params[1];
+    }
+    if (mode == 4) {
+        // The board. Cork, a lamp that swings, and room for the cards. 1 brightness, 2 and 3 lamp.
+        float grain = cr_noise(q*0.55f)*0.5f + cr_noise(q*1.7f)*0.5f;
+        float2 d = (q - float2(u.params[2], u.params[3]))/float2(560.0f, 340.0f);
+        float light = exp(-0.75f*dot(d, d));
+        c = float3(0.066f, 0.0030f, 0.0044f)*(0.25f + 1.2f*grain)*light*light*u.params[1];
+        c += cr_smoke(q, t, 0.16f, float2(u.params[2], u.params[3]), 300.0f);
+    }
+    // A little grain keeps the dark from banding.
+    c += (bm_ign(float2(xy)) - 0.5f)*0.0022f;
+    c = c/(1.0f + 0.22f*c);
+    img[xy.y*u.stride + xy.x] = uchar4(float4(bm_to_srgb(c).bgr, 1.0f)*255.0f + 0.5f);
+}
+"
+
+/// A fingerprint, or two laid over each other. 0..2 colour, 3 gain, 4 scan line (0..1), 5 seed,
+/// 6 how much is developed, 7 the reveal's softness.
+priv const PRINT_MSL: str = "${CRIME_COMMON}
+kernel void print_pass(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]], uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= u.rw || gid.y >= u.rh || u.params[3] <= 0.0f) return;
+    uint2 xy = uint2(u.x0, u.y0) + gid;
+    if (xy.x >= u.w || xy.y >= u.h) return;
+    float2 q = (float2(xy) + 0.5f)/u.scale - float2(u.rx, u.ry);
+    float2 size = float2(u.rw_pt, u.rh_pt);
+    float2 p = (q - 0.5f*size)/(0.5f*size.y);
+    float seed = u.params[5];
+    float oval = length(p*float2(1.36f, 1.0f));
+    float2 w = p + 0.10f*float2(cr_noise(p*2.4f + seed), cr_noise(p*2.4f + seed + 9.0f));
+    // A loop: arches below, a whorl about a core above centre.
+    float2 core = w - float2(0.03f, -0.10f);
+    float whorl = length(core*float2(1.25f, 0.92f));
+    float arch = 0.92f*w.y + 0.62f*w.x*w.x + 0.55f;
+    float field = mix(whorl, arch, smoothstep(0.10f, 0.75f, w.y));
+    float ridge = sin(field*66.0f + 2.2f*cr_noise(p*3.0f + seed*2.0f));
+    float worn = smoothstep(0.22f, 0.52f, cr_fbm(p*3.6f + seed*3.0f));
+    float ink = smoothstep(-0.05f, 0.42f, ridge)*(0.25f + 0.75f*worn)*smoothstep(0.98f, 0.80f, oval);
+    float y = q.y/size.y;
+    float shown = smoothstep(u.params[4] + 0.004f, u.params[4] - 0.004f, y)*u.params[6];
+    float beam = exp(-abs(y - u.params[4])*size.y/2.2f) + 0.40f*exp(-abs(y - u.params[4])*size.y/26.0f);
+    beam *= smoothstep(1.0f, 0.7f, abs(p.x)*size.y/size.x)*step(u.params[4], 0.999f)*step(0.001f, u.params[4]);
+    float3 tint = float3(u.params[0], u.params[1], u.params[2]);
+    float3 light = tint*ink*shown + float3(1.0f, 0.24f, 0.19f)*beam*(0.55f + 0.9f*ink);
+    light *= u.params[3]*saturate(u.alpha);
+    uint at = xy.y*u.stride + xy.x;
+    float4 d = float4(img[at].bgra)/255.0f;
+    float3 c = bm_to_lin(d.rgb) + light;
+    img[at] = uchar4(float4(bm_to_srgb(c).bgr, d.a)*255.0f + 0.5f);
+}
+"
+
+/// Red thread from (0,1) to (4,5) through the sag at (2,3), in points from the rect's corner.
+/// 6 is how much of it is drawn, 7 half its width, 8 a pulse's place along it (below 0 for none).
+priv const CORD_MSL: str = "${CRIME_COMMON}
+kernel void cord_pass(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]], uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= u.rw || gid.y >= u.rh || u.params[6] <= 0.0f) return;
+    uint2 xy = uint2(u.x0, u.y0) + gid;
+    if (xy.x >= u.w || xy.y >= u.h) return;
+    float2 q = (float2(xy) + 0.5f)/u.scale - float2(u.rx, u.ry);
+    float2 a = float2(u.params[0], u.params[1]);
+    float2 b = float2(u.params[2], u.params[3]);
+    float2 c = float2(u.params[4], u.params[5]);
+    float best = 1e9f;
+    float along = 0.0f;
+    float2 from = a;
+    float2 seg = c - a;
+    float dark = 1e9f;
+    for (int i = 1; i <= 24; ++i) {
+        float s = float(i)/24.0f*u.params[6];
+        float2 to = mix(mix(a, b, s), mix(b, c, s), s);
+        float2 v = to - from;
+        float h = saturate(dot(q - from, v)/max(dot(v, v), 1e-4f));
+        float d = length(q - from - v*h);
+        if (d < best) { best = d; along = s - (1.0f - h)/24.0f*u.params[6]; seg = v; }
+        dark = min(dark, length(q - float2(2.0f, 7.0f) - from - v*h));
+        from = to;
+    }
+    float r = u.params[7];
+    float body = saturate((r - best)*u.scale + 0.5f);
+    float twist = 0.72f + 0.42f*sin((dot(q, normalize(seg + 1e-4f)) + 0.9f*dot(q, normalize(float2(-seg.y, seg.x) + 1e-4f)))*1.75f);
+    float2 rim = min(q, float2(u.rw_pt, u.rh_pt) - q);
+    float glow = (exp(-best/7.0f)*0.16f + exp(-best/22.0f)*0.050f)*smoothstep(0.0f, 70.0f, min(rim.x, rim.y));
+    float pulse = u.params[8] < 0.0f ? 0.0f : exp(-cr_sq((along - u.params[8])*13.0f));
+    float shadow = 0.55f*saturate(1.0f - dark/6.0f);
+    uint at = xy.y*u.stride + xy.x;
+    float4 d = float4(img[at].bgra)/255.0f;
+    float3 red = float3(0.86f, 0.036f, 0.040f)*twist*(1.0f + 0.4f*pulse) + float3(1.0f, 0.55f, 0.48f)*pulse*0.8f;
+    float3 halo = float3(0.95f, 0.050f, 0.048f)*glow*(1.0f + 5.0f*pulse)*(1.0f - body);
+    float cover = body + (1.0f - body)*shadow;
+    float3 o = bm_to_lin(d.rgb)*(1.0f - cover) + red*body + halo;
+    float alpha = max(mix(d.a, 1.0f, cover), saturate(max(halo.r, halo.g)));
+    img[at] = uchar4(float4(bm_to_srgb(o).bgr, alpha)*255.0f + 0.5f);
+}
+"
+
+pub fn crime_spec() -> CustomShaderSpec { CustomShaderSpec { id: CUSTOM_SHADER_CRIME, name: "crime", entry: "crime_pass", msl: CRIME_MSL } }
+pub fn print_spec() -> CustomShaderSpec { CustomShaderSpec { id: CUSTOM_SHADER_PRINT, name: "print", entry: "print_pass", msl: PRINT_MSL } }
+pub fn cord_spec() -> CustomShaderSpec { CustomShaderSpec { id: CUSTOM_SHADER_CORD, name: "cord", entry: "cord_pass", msl: CORD_MSL } }

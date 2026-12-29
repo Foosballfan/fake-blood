@@ -1,0 +1,14 @@
+diff --git a/src/shading/stamps/shader_registry.blood b/src/shading/stamps/shader_registry.blood
+index fbaedc7..22c12d4 100644
+--- a/src/shading/stamps/shader_registry.blood
++++ b/src/shading/stamps/shader_registry.blood
+@@ -235,6 +235,9 @@ pub fn ink_trail_spec() -> CustomShaderSpec {
+ 
+ /// The spec of shader `id`, or `.None` when no built-in carries it.
+ pub fn custom_shader(id: u32) -> Option<CustomShaderSpec> {
++    if id == CUSTOM_SHADER_CRIME { return .Some(crime_spec()) }
++    if id == CUSTOM_SHADER_PRINT { return .Some(print_spec()) }
++    if id == CUSTOM_SHADER_CORD { return .Some(cord_spec()) }
+     if id == CUSTOM_SHADER_ORB { return .Some(orb_spec()) }
+     if id == CUSTOM_SHADER_COMET_TRAIL { return .Some(comet_trail_spec()) }
+     if id == CUSTOM_SHADER_SHOCKWAVE { return .Some(shockwave_spec()) }

@@ -1,0 +1,7 @@
+Package {
+    name: "fake_blood_cli"
+    version: "0.1.0"
+    entry: "fake_blood_cli.main"
+    deps: [Dep { name: "fake_blood", caps: [] }]
+    caps: [.Stdio, .Fs, .Env, .Random, .Scheduler]
+}

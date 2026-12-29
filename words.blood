@@ -1,0 +1,880 @@
+/// Every table the generators draw from, written for this project. Latin spellings of names are
+/// lower-case ASCII, ready for usernames and email addresses.
+namespace fake_blood
+
+priv const EN_FEMALE: [str; 99] = [
+    "Olivia", "Emma", "Charlotte", "Amelia", "Sophia", "Mia", "Isabella", "Ava", "Evelyn", "Luna",
+    "Harper", "Sofia", "Camila", "Eleanor", "Elizabeth", "Violet", "Scarlett", "Emily", "Hazel", "Lily",
+    "Gianna", "Aurora", "Penelope", "Aria", "Nora", "Chloe", "Ellie", "Mila", "Avery", "Layla",
+    "Abigail", "Ella", "Isla", "Eliana", "Nova", "Madison", "Zoe", "Ivy", "Grace", "Lucy", "Willow",
+    "Riley", "Naomi", "Victoria", "Stella", "Hannah", "Leah", "Lillian", "Zoey", "Maya", "Ruby",
+    "Alice", "Sarah", "Natalie", "Audrey", "Claire", "Bella", "Caroline", "Kennedy", "Genesis",
+    "Samantha", "Ana", "Julia", "Josephine", "Margaret", "Ruth", "Vivian", "Priya", "Aisha", "Mei",
+    "Fatima", "Keisha", "Rosa", "Ingrid", "Yara", "Tessa", "Diana", "Jasmine", "Rachel", "Nadia",
+    "Miriam", "Joanna", "Daphne", "Beatrice", "Simone", "Celeste", "Marisol", "Anika", "Leila", "Farah",
+    "Imani", "Thandi", "Yuki", "Sana", "Carmen", "Bianca", "Holly", "Paige", "Robin",
+]
+
+priv const EN_FEMALE_LATIN: [str; 99] = [
+    "olivia", "emma", "charlotte", "amelia", "sophia", "mia", "isabella", "ava", "evelyn", "luna",
+    "harper", "sofia", "camila", "eleanor", "elizabeth", "violet", "scarlett", "emily", "hazel", "lily",
+    "gianna", "aurora", "penelope", "aria", "nora", "chloe", "ellie", "mila", "avery", "layla",
+    "abigail", "ella", "isla", "eliana", "nova", "madison", "zoe", "ivy", "grace", "lucy", "willow",
+    "riley", "naomi", "victoria", "stella", "hannah", "leah", "lillian", "zoey", "maya", "ruby",
+    "alice", "sarah", "natalie", "audrey", "claire", "bella", "caroline", "kennedy", "genesis",
+    "samantha", "ana", "julia", "josephine", "margaret", "ruth", "vivian", "priya", "aisha", "mei",
+    "fatima", "keisha", "rosa", "ingrid", "yara", "tessa", "diana", "jasmine", "rachel", "nadia",
+    "miriam", "joanna", "daphne", "beatrice", "simone", "celeste", "marisol", "anika", "leila", "farah",
+    "imani", "thandi", "yuki", "sana", "carmen", "bianca", "holly", "paige", "robin",
+]
+
+priv const EN_MALE: [str; 100] = [
+    "Liam", "Noah", "Oliver", "Theodore", "James", "Henry", "Mateo", "Elijah", "Lucas", "William",
+    "Benjamin", "Levi", "Ezra", "Sebastian", "Jack", "Daniel", "Samuel", "Michael", "Ethan", "Asher",
+    "John", "Hudson", "Luca", "Leo", "Elias", "Owen", "Alexander", "Dylan", "Santiago", "Julian",
+    "David", "Joseph", "Matthew", "Luke", "Jackson", "Miles", "Wyatt", "Thomas", "Isaac", "Jacob",
+    "Gabriel", "Anthony", "Carter", "Logan", "Aiden", "Caleb", "Cooper", "Nathan", "Isaiah", "Andrew",
+    "Joshua", "Christopher", "Adrian", "Aaron", "Charles", "Eli", "Nolan", "Jonathan", "Christian",
+    "Ian", "Marcus", "Omar", "Ravi", "Wei", "Hassan", "Jamal", "Diego", "Kofi", "Arjun", "Tariq",
+    "Felix", "Hugo", "Oscar", "Simon", "Victor", "Walter", "Patrick", "Malik", "Andre", "Kenji",
+    "Rohan", "Amir", "Desmond", "Emeka", "Pavel", "Stefan", "Grant", "Dean", "Ruben", "Otis", "Percy",
+    "Silas", "Tobias", "Vincent", "Xavier", "Yusuf", "Zane", "Dominic", "Edgar", "Finn",
+]
+
+priv const EN_MALE_LATIN: [str; 100] = [
+    "liam", "noah", "oliver", "theodore", "james", "henry", "mateo", "elijah", "lucas", "william",
+    "benjamin", "levi", "ezra", "sebastian", "jack", "daniel", "samuel", "michael", "ethan", "asher",
+    "john", "hudson", "luca", "leo", "elias", "owen", "alexander", "dylan", "santiago", "julian",
+    "david", "joseph", "matthew", "luke", "jackson", "miles", "wyatt", "thomas", "isaac", "jacob",
+    "gabriel", "anthony", "carter", "logan", "aiden", "caleb", "cooper", "nathan", "isaiah", "andrew",
+    "joshua", "christopher", "adrian", "aaron", "charles", "eli", "nolan", "jonathan", "christian",
+    "ian", "marcus", "omar", "ravi", "wei", "hassan", "jamal", "diego", "kofi", "arjun", "tariq",
+    "felix", "hugo", "oscar", "simon", "victor", "walter", "patrick", "malik", "andre", "kenji",
+    "rohan", "amir", "desmond", "emeka", "pavel", "stefan", "grant", "dean", "ruben", "otis", "percy",
+    "silas", "tobias", "vincent", "xavier", "yusuf", "zane", "dominic", "edgar", "finn",
+]
+
+priv const EN_LAST: [str; 213] = [
+    "Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia", "Miller", "Davis", "Rodriguez",
+    "Martinez", "Hernandez", "Lopez", "Gonzalez", "Wilson", "Anderson", "Thomas", "Taylor", "Moore",
+    "Jackson", "Martin", "Lee", "Perez", "Thompson", "White", "Harris", "Sanchez", "Clark", "Ramirez",
+    "Lewis", "Robinson", "Walker", "Young", "Allen", "King", "Wright", "Scott", "Torres", "Nguyen",
+    "Hill", "Flores", "Green", "Adams", "Nelson", "Baker", "Hall", "Rivera", "Campbell", "Mitchell",
+    "Carter", "Roberts", "Gomez", "Phillips", "Evans", "Turner", "Diaz", "Parker", "Cruz", "Edwards",
+    "Collins", "Reyes", "Stewart", "Morris", "Morales", "Murphy", "Cook", "Rogers", "Gutierrez",
+    "Ortiz", "Morgan", "Cooper", "Peterson", "Bailey", "Reed", "Kelly", "Howard", "Ramos", "Kim", "Cox",
+    "Ward", "Richardson", "Watson", "Brooks", "Chavez", "Wood", "James", "Bennett", "Gray", "Mendoza",
+    "Ruiz", "Hughes", "Price", "Alvarez", "Castillo", "Sanders", "Patel", "Myers", "Long", "Ross",
+    "Foster", "Jimenez", "Powell", "Jenkins", "Perry", "Russell", "Sullivan", "Bell", "Coleman",
+    "Butler", "Henderson", "Barnes", "Fisher", "Vasquez", "Simmons", "Romero", "Jordan", "Patterson",
+    "Alexander", "Hamilton", "Graham", "Reynolds", "Griffin", "Wallace", "Moreno", "West", "Cole",
+    "Hayes", "Bryant", "Herrera", "Gibson", "Ellis", "Tran", "Medina", "Aguilar", "Stevens", "Murray",
+    "Ford", "Castro", "Marshall", "Owens", "Harrison", "Fernandez", "McDonald", "Woods", "Washington",
+    "Kennedy", "Wells", "Vargas", "Henry", "Chen", "Freeman", "Webb", "Tucker", "Guzman", "Burns",
+    "Crawford", "Olson", "Simpson", "Porter", "Hunter", "Gordon", "Mendez", "Silva", "Shaw", "Snyder",
+    "Mason", "Dixon", "Munoz", "Hunt", "Hicks", "Holmes", "Palmer", "Wagner", "Black", "Robertson",
+    "Boyd", "Rose", "Stone", "Salazar", "Fox", "Warren", "Mills", "Meyer", "Rice", "Schmidt", "Garza",
+    "Daniels", "Ferguson", "Nichols", "Stephens", "Soto", "Weaver", "Ryan", "Gardner", "Payne", "Grant",
+    "Dunn", "Kelley", "Spencer", "Hawkins", "O'Brien", "O'Connor", "O'Neill", "Okafor", "Kowalski",
+    "Ivanov", "Singh", "Khan", "Ali", "Haddad", "Nakamura", "Sato", "Larsen", "Lindqvist",
+]
+
+priv const EN_LAST_LATIN: [str; 213] = [
+    "smith", "johnson", "williams", "brown", "jones", "garcia", "miller", "davis", "rodriguez",
+    "martinez", "hernandez", "lopez", "gonzalez", "wilson", "anderson", "thomas", "taylor", "moore",
+    "jackson", "martin", "lee", "perez", "thompson", "white", "harris", "sanchez", "clark", "ramirez",
+    "lewis", "robinson", "walker", "young", "allen", "king", "wright", "scott", "torres", "nguyen",
+    "hill", "flores", "green", "adams", "nelson", "baker", "hall", "rivera", "campbell", "mitchell",
+    "carter", "roberts", "gomez", "phillips", "evans", "turner", "diaz", "parker", "cruz", "edwards",
+    "collins", "reyes", "stewart", "morris", "morales", "murphy", "cook", "rogers", "gutierrez",
+    "ortiz", "morgan", "cooper", "peterson", "bailey", "reed", "kelly", "howard", "ramos", "kim", "cox",
+    "ward", "richardson", "watson", "brooks", "chavez", "wood", "james", "bennett", "gray", "mendoza",
+    "ruiz", "hughes", "price", "alvarez", "castillo", "sanders", "patel", "myers", "long", "ross",
+    "foster", "jimenez", "powell", "jenkins", "perry", "russell", "sullivan", "bell", "coleman",
+    "butler", "henderson", "barnes", "fisher", "vasquez", "simmons", "romero", "jordan", "patterson",
+    "alexander", "hamilton", "graham", "reynolds", "griffin", "wallace", "moreno", "west", "cole",
+    "hayes", "bryant", "herrera", "gibson", "ellis", "tran", "medina", "aguilar", "stevens", "murray",
+    "ford", "castro", "marshall", "owens", "harrison", "fernandez", "mcdonald", "woods", "washington",
+    "kennedy", "wells", "vargas", "henry", "chen", "freeman", "webb", "tucker", "guzman", "burns",
+    "crawford", "olson", "simpson", "porter", "hunter", "gordon", "mendez", "silva", "shaw", "snyder",
+    "mason", "dixon", "munoz", "hunt", "hicks", "holmes", "palmer", "wagner", "black", "robertson",
+    "boyd", "rose", "stone", "salazar", "fox", "warren", "mills", "meyer", "rice", "schmidt", "garza",
+    "daniels", "ferguson", "nichols", "stephens", "soto", "weaver", "ryan", "gardner", "payne", "grant",
+    "dunn", "kelley", "spencer", "hawkins", "obrien", "oconnor", "oneill", "okafor", "kowalski",
+    "ivanov", "singh", "khan", "ali", "haddad", "nakamura", "sato", "larsen", "lindqvist",
+]
+
+priv const GB_LAST: [str; 105] = [
+    "Smith", "Jones", "Taylor", "Brown", "Williams", "Wilson", "Johnson", "Davies", "Robinson",
+    "Wright", "Thompson", "Evans", "Walker", "White", "Roberts", "Green", "Hall", "Wood", "Jackson",
+    "Clarke", "Patel", "Khan", "Lewis", "James", "Phillips", "Mason", "Mitchell", "Rose", "Davis",
+    "Cox", "Alexander", "Hughes", "Edwards", "Harris", "Martin", "Cooper", "King", "Ward", "Turner",
+    "Hill", "Moore", "Clark", "Harrison", "Scott", "Young", "Morris", "Begum", "Ali", "Bell", "Shaw",
+    "Murphy", "Miller", "Richardson", "Bennett", "Carter", "Collins", "Ahmed", "Marshall", "Bailey",
+    "Gray", "Hussain", "Simpson", "Kelly", "Adams", "Campbell", "Ellis", "Foster", "Chapman", "Webb",
+    "Rogers", "Hunt", "Mills", "Palmer", "Holmes", "Barnes", "Knight", "Fletcher", "Lloyd", "Butler",
+    "Russell", "Barker", "Fisher", "Stevens", "Jenkins", "Murray", "Dixon", "Harvey", "Graham",
+    "Pearson", "Fraser", "Reid", "Stewart", "MacDonald", "Hopkins", "Blackwood", "Whitaker", "Ashworth",
+    "Pemberton", "O'Neill", "O'Sullivan", "Akhtar", "Singh", "Kaur", "Osei", "Adeyemi",
+]
+
+priv const GB_LAST_LATIN: [str; 105] = [
+    "smith", "jones", "taylor", "brown", "williams", "wilson", "johnson", "davies", "robinson",
+    "wright", "thompson", "evans", "walker", "white", "roberts", "green", "hall", "wood", "jackson",
+    "clarke", "patel", "khan", "lewis", "james", "phillips", "mason", "mitchell", "rose", "davis",
+    "cox", "alexander", "hughes", "edwards", "harris", "martin", "cooper", "king", "ward", "turner",
+    "hill", "moore", "clark", "harrison", "scott", "young", "morris", "begum", "ali", "bell", "shaw",
+    "murphy", "miller", "richardson", "bennett", "carter", "collins", "ahmed", "marshall", "bailey",
+    "gray", "hussain", "simpson", "kelly", "adams", "campbell", "ellis", "foster", "chapman", "webb",
+    "rogers", "hunt", "mills", "palmer", "holmes", "barnes", "knight", "fletcher", "lloyd", "butler",
+    "russell", "barker", "fisher", "stevens", "jenkins", "murray", "dixon", "harvey", "graham",
+    "pearson", "fraser", "reid", "stewart", "macdonald", "hopkins", "blackwood", "whitaker", "ashworth",
+    "pemberton", "oneill", "osullivan", "akhtar", "singh", "kaur", "osei", "adeyemi",
+]
+
+priv const DE_FEMALE: [str; 45] = [
+    "Emilia", "Emma", "Sophia", "Hannah", "Mia", "Lina", "Ella", "Lia", "Leni", "Mila", "Marie",
+    "Clara", "Leonie", "Anna", "Lea", "Ida", "Frieda", "Charlotte", "Greta", "Luisa", "Mathilda",
+    "Paula", "Johanna", "Katharina", "Jana", "Heike", "Petra", "Sabine", "Ursula", "Monika", "Brigitte",
+    "Renate", "Käthe", "Jördis", "Zoë", "Ayşe", "Elif", "Nele", "Antonia", "Theresa", "Merle", "Pia",
+    "Romy", "Svenja", "Franziska",
+]
+
+priv const DE_FEMALE_LATIN: [str; 45] = [
+    "emilia", "emma", "sophia", "hannah", "mia", "lina", "ella", "lia", "leni", "mila", "marie",
+    "clara", "leonie", "anna", "lea", "ida", "frieda", "charlotte", "greta", "luisa", "mathilda",
+    "paula", "johanna", "katharina", "jana", "heike", "petra", "sabine", "ursula", "monika", "brigitte",
+    "renate", "kaethe", "joerdis", "zoe", "ayse", "elif", "nele", "antonia", "theresa", "merle", "pia",
+    "romy", "svenja", "franziska",
+]
+
+priv const DE_MALE: [str; 45] = [
+    "Noah", "Matteo", "Leon", "Finn", "Paul", "Elias", "Emil", "Luca", "Ben", "Felix", "Henry", "Anton",
+    "Theo", "Jonas", "Maximilian", "Jakob", "Moritz", "Karl", "Friedrich", "Jürgen", "Günter", "Klaus",
+    "Uwe", "Stefan", "Matthias", "Andreas", "Thomas", "Wolfgang", "Jörg", "Björn", "Mehmet", "Emre",
+    "Sören", "Lukas", "Oskar", "Julian", "Philipp", "Tim", "Niklas", "Fabian", "Konstantin", "Lennard",
+    "Ole", "Hannes", "Till",
+]
+
+priv const DE_MALE_LATIN: [str; 45] = [
+    "noah", "matteo", "leon", "finn", "paul", "elias", "emil", "luca", "ben", "felix", "henry", "anton",
+    "theo", "jonas", "maximilian", "jakob", "moritz", "karl", "friedrich", "juergen", "guenter",
+    "klaus", "uwe", "stefan", "matthias", "andreas", "thomas", "wolfgang", "joerg", "bjoern", "mehmet",
+    "emre", "soeren", "lukas", "oskar", "julian", "philipp", "tim", "niklas", "fabian", "konstantin",
+    "lennard", "ole", "hannes", "till",
+]
+
+priv const DE_LAST: [str; 65] = [
+    "Müller", "Schmidt", "Schneider", "Fischer", "Weber", "Meyer", "Wagner", "Becker", "Schulz",
+    "Hoffmann", "Schäfer", "Koch", "Bauer", "Richter", "Klein", "Wolf", "Schröder", "Neumann",
+    "Schwarz", "Zimmermann", "Braun", "Krüger", "Hofmann", "Hartmann", "Lange", "Schmitt", "Werner",
+    "Krause", "Meier", "Lehmann", "Schmid", "Schulze", "Maier", "Köhler", "Herrmann", "König", "Walter",
+    "Mayer", "Huber", "Kaiser", "Fuchs", "Peters", "Lang", "Scholz", "Möller", "Weiß", "Jung", "Hahn",
+    "Schubert", "Vogel", "Friedrich", "Keller", "Günther", "Frank", "Berger", "Winkler", "Roth", "Beck",
+    "Lorenz", "Baumann", "Yılmaz", "Kaya", "Demir", "Groß", "Böhm",
+]
+
+priv const DE_LAST_LATIN: [str; 65] = [
+    "mueller", "schmidt", "schneider", "fischer", "weber", "meyer", "wagner", "becker", "schulz",
+    "hoffmann", "schaefer", "koch", "bauer", "richter", "klein", "wolf", "schroeder", "neumann",
+    "schwarz", "zimmermann", "braun", "krueger", "hofmann", "hartmann", "lange", "schmitt", "werner",
+    "krause", "meier", "lehmann", "schmid", "schulze", "maier", "koehler", "herrmann", "koenig",
+    "walter", "mayer", "huber", "kaiser", "fuchs", "peters", "lang", "scholz", "moeller", "weiss",
+    "jung", "hahn", "schubert", "vogel", "friedrich", "keller", "guenther", "frank", "berger",
+    "winkler", "roth", "beck", "lorenz", "baumann", "yilmaz", "kaya", "demir", "gross", "boehm",
+]
+
+priv const FR_FEMALE: [str; 45] = [
+    "Jade", "Louise", "Ambre", "Alba", "Emma", "Rose", "Alice", "Romy", "Anna", "Lina", "Léna", "Mia",
+    "Lou", "Julia", "Chloé", "Alma", "Agathe", "Iris", "Charlie", "Juliette", "Zoé", "Inès", "Manon",
+    "Camille", "Léa", "Margaux", "Élise", "Hélène", "Françoise", "Monique", "Nathalie", "Isabelle",
+    "Sylvie", "Aurélie", "Céline", "Amélie", "Mathilde", "Clémence", "Noémie", "Eugénie", "Fatou",
+    "Samira", "Yasmine", "Capucine", "Apolline",
+]
+
+priv const FR_FEMALE_LATIN: [str; 45] = [
+    "jade", "louise", "ambre", "alba", "emma", "rose", "alice", "romy", "anna", "lina", "lena", "mia",
+    "lou", "julia", "chloe", "alma", "agathe", "iris", "charlie", "juliette", "zoe", "ines", "manon",
+    "camille", "lea", "margaux", "elise", "helene", "francoise", "monique", "nathalie", "isabelle",
+    "sylvie", "aurelie", "celine", "amelie", "mathilde", "clemence", "noemie", "eugenie", "fatou",
+    "samira", "yasmine", "capucine", "apolline",
+]
+
+priv const FR_MALE: [str; 45] = [
+    "Gabriel", "Raphaël", "Léo", "Louis", "Maël", "Noah", "Jules", "Adam", "Arthur", "Isaac", "Liam",
+    "Sacha", "Gabin", "Eden", "Hugo", "Naël", "Aaron", "Paul", "Nathan", "Lucas", "Théo", "Antoine",
+    "Maxime", "Étienne", "François", "Jérôme", "Frédéric", "Benoît", "Clément", "Rémi", "Loïc", "Yann",
+    "Mathis", "Bastien", "Quentin", "Olivier", "Pascal", "Thierry", "Moussa", "Karim", "Mehdi",
+    "Baptiste", "Cédric", "Tristan", "Valentin",
+]
+
+priv const FR_MALE_LATIN: [str; 45] = [
+    "gabriel", "raphael", "leo", "louis", "mael", "noah", "jules", "adam", "arthur", "isaac", "liam",
+    "sacha", "gabin", "eden", "hugo", "nael", "aaron", "paul", "nathan", "lucas", "theo", "antoine",
+    "maxime", "etienne", "francois", "jerome", "frederic", "benoit", "clement", "remi", "loic", "yann",
+    "mathis", "bastien", "quentin", "olivier", "pascal", "thierry", "moussa", "karim", "mehdi",
+    "baptiste", "cedric", "tristan", "valentin",
+]
+
+priv const FR_LAST: [str; 65] = [
+    "Martin", "Bernard", "Dubois", "Thomas", "Robert", "Richard", "Petit", "Durand", "Leroy", "Moreau",
+    "Simon", "Laurent", "Lefebvre", "Michel", "Garcia", "David", "Bertrand", "Roux", "Vincent",
+    "Fournier", "Morel", "Girard", "André", "Lefèvre", "Mercier", "Dupont", "Lambert", "Bonnet",
+    "François", "Martinez", "Legrand", "Garnier", "Faure", "Rousseau", "Blanc", "Guérin", "Muller",
+    "Henry", "Roussel", "Nicolas", "Perrin", "Morin", "Mathieu", "Clément", "Gauthier", "Dumont",
+    "Lopez", "Fontaine", "Chevalier", "Robin", "Masson", "Sanchez", "Gérard", "Nguyen", "Boyer",
+    "Denis", "Lemaire", "Duval", "Joly", "Gautier", "Diallo", "Traoré", "Benali", "D'Almeida",
+    "L'Hermitte",
+]
+
+priv const FR_LAST_LATIN: [str; 65] = [
+    "martin", "bernard", "dubois", "thomas", "robert", "richard", "petit", "durand", "leroy", "moreau",
+    "simon", "laurent", "lefebvre", "michel", "garcia", "david", "bertrand", "roux", "vincent",
+    "fournier", "morel", "girard", "andre", "lefevre", "mercier", "dupont", "lambert", "bonnet",
+    "francois", "martinez", "legrand", "garnier", "faure", "rousseau", "blanc", "guerin", "muller",
+    "henry", "roussel", "nicolas", "perrin", "morin", "mathieu", "clement", "gauthier", "dumont",
+    "lopez", "fontaine", "chevalier", "robin", "masson", "sanchez", "gerard", "nguyen", "boyer",
+    "denis", "lemaire", "duval", "joly", "gautier", "diallo", "traore", "benali", "dalmeida",
+    "lhermitte",
+]
+
+priv const ES_FEMALE: [str; 45] = [
+    "Lucía", "Sofía", "Martina", "María", "Valeria", "Julia", "Paula", "Emma", "Daniela", "Carla",
+    "Alma", "Olivia", "Sara", "Carmen", "Vega", "Lara", "Mía", "Valentina", "Lola", "Claudia", "Jimena",
+    "Chloe", "Aitana", "Abril", "Laia", "Triana", "Noa", "Elena", "Marta", "Pilar", "Rocío", "Inés",
+    "Ángela", "Beatriz", "Begoña", "Montserrat", "Nuria", "Raquel", "Silvia", "Teresa", "Ximena",
+    "Yolanda", "Irene", "Cristina", "Alba",
+]
+
+priv const ES_FEMALE_LATIN: [str; 45] = [
+    "lucia", "sofia", "martina", "maria", "valeria", "julia", "paula", "emma", "daniela", "carla",
+    "alma", "olivia", "sara", "carmen", "vega", "lara", "mia", "valentina", "lola", "claudia", "jimena",
+    "chloe", "aitana", "abril", "laia", "triana", "noa", "elena", "marta", "pilar", "rocio", "ines",
+    "angela", "beatriz", "begona", "montserrat", "nuria", "raquel", "silvia", "teresa", "ximena",
+    "yolanda", "irene", "cristina", "alba",
+]
+
+priv const ES_MALE: [str; 45] = [
+    "Hugo", "Mateo", "Martín", "Lucas", "Leo", "Daniel", "Alejandro", "Manuel", "Pablo", "Álvaro",
+    "Adrián", "Enzo", "Mario", "Diego", "David", "Oliver", "Marcos", "Thiago", "Marco", "Álex",
+    "Javier", "Izan", "Bruno", "Miguel", "Antonio", "Gonzalo", "Liam", "Gael", "José", "Carlos",
+    "Íñigo", "Joaquín", "Rubén", "Sergio", "Raúl", "Víctor", "Iker", "Andrés", "Ángel", "Ramón",
+    "Rafael", "Francisco", "Jesús", "Tomás", "Nicolás",
+]
+
+priv const ES_MALE_LATIN: [str; 45] = [
+    "hugo", "mateo", "martin", "lucas", "leo", "daniel", "alejandro", "manuel", "pablo", "alvaro",
+    "adrian", "enzo", "mario", "diego", "david", "oliver", "marcos", "thiago", "marco", "alex",
+    "javier", "izan", "bruno", "miguel", "antonio", "gonzalo", "liam", "gael", "jose", "carlos",
+    "inigo", "joaquin", "ruben", "sergio", "raul", "victor", "iker", "andres", "angel", "ramon",
+    "rafael", "francisco", "jesus", "tomas", "nicolas",
+]
+
+priv const ES_LAST: [str; 65] = [
+    "García", "Rodríguez", "González", "Fernández", "López", "Martínez", "Sánchez", "Pérez", "Gómez",
+    "Martín", "Jiménez", "Hernández", "Ruiz", "Díaz", "Moreno", "Muñoz", "Álvarez", "Romero",
+    "Gutiérrez", "Alonso", "Navarro", "Torres", "Domínguez", "Ramos", "Vázquez", "Ramírez", "Gil",
+    "Serrano", "Morales", "Molina", "Blanco", "Suárez", "Castro", "Ortega", "Delgado", "Ortiz", "Marín",
+    "Rubio", "Núñez", "Medina", "Sanz", "Castillo", "Iglesias", "Cortés", "Garrido", "Santos",
+    "Guerrero", "Lozano", "Cano", "Cruz", "Méndez", "Flores", "Prieto", "Herrera", "Peña", "León",
+    "Márquez", "Cabrera", "Gallego", "Calvo", "Vidal", "Campos", "Reyes", "Vega", "Fuentes",
+]
+
+priv const ES_LAST_LATIN: [str; 65] = [
+    "garcia", "rodriguez", "gonzalez", "fernandez", "lopez", "martinez", "sanchez", "perez", "gomez",
+    "martin", "jimenez", "hernandez", "ruiz", "diaz", "moreno", "munoz", "alvarez", "romero",
+    "gutierrez", "alonso", "navarro", "torres", "dominguez", "ramos", "vazquez", "ramirez", "gil",
+    "serrano", "morales", "molina", "blanco", "suarez", "castro", "ortega", "delgado", "ortiz", "marin",
+    "rubio", "nunez", "medina", "sanz", "castillo", "iglesias", "cortes", "garrido", "santos",
+    "guerrero", "lozano", "cano", "cruz", "mendez", "flores", "prieto", "herrera", "pena", "leon",
+    "marquez", "cabrera", "gallego", "calvo", "vidal", "campos", "reyes", "vega", "fuentes",
+]
+
+priv const JA_FEMALE: [str; 30] = [
+    "陽葵", "凛", "結菜", "葵", "結愛", "莉子", "咲良", "美月", "芽依", "紬", "澪", "杏", "花", "楓", "美咲", "優子", "恵子", "由美",
+    "直美", "彩花", "千尋", "真由美", "桃子", "香織", "遥", "七海", "明美", "雪", "麻衣", "里奈",
+]
+
+priv const JA_FEMALE_LATIN: [str; 30] = [
+    "himari", "rin", "yuina", "aoi", "yua", "riko", "sakura", "mizuki", "mei", "tsumugi", "mio", "anzu",
+    "hana", "kaede", "misaki", "yuko", "keiko", "yumi", "naomi", "ayaka", "chihiro", "mayumi", "momoko",
+    "kaori", "haruka", "nanami", "akemi", "yuki", "mai", "rina",
+]
+
+priv const JA_MALE: [str; 30] = [
+    "蓮", "陽翔", "蒼", "湊", "樹", "大翔", "悠真", "朝陽", "律", "翔太", "健太", "拓海", "大輔", "直樹", "誠", "浩", "隆", "修",
+    "和也", "達也", "亮", "健一", "雄介", "悠斗", "海斗", "颯太", "学", "武", "聡", "光",
+]
+
+priv const JA_MALE_LATIN: [str; 30] = [
+    "ren", "haruto", "aoi", "minato", "itsuki", "hiroto", "yuma", "asahi", "ritsu", "shota", "kenta",
+    "takumi", "daisuke", "naoki", "makoto", "hiroshi", "takashi", "osamu", "kazuya", "tatsuya", "ryo",
+    "kenichi", "yusuke", "yuto", "kaito", "sota", "manabu", "takeshi", "satoshi", "hikaru",
+]
+
+priv const JA_LAST: [str; 50] = [
+    "佐藤", "鈴木", "高橋", "田中", "伊藤", "渡辺", "山本", "中村", "小林", "加藤", "吉田", "山田", "佐々木", "山口", "松本", "井上",
+    "木村", "林", "斎藤", "清水", "山崎", "森", "池田", "橋本", "阿部", "石川", "山下", "中島", "石井", "小川", "前田", "岡田", "長谷川",
+    "藤田", "後藤", "近藤", "村上", "遠藤", "青木", "坂本", "福田", "太田", "西村", "藤井", "岡本", "三浦", "中野", "原田", "松田",
+    "竹内",
+]
+
+priv const JA_LAST_LATIN: [str; 50] = [
+    "sato", "suzuki", "takahashi", "tanaka", "ito", "watanabe", "yamamoto", "nakamura", "kobayashi",
+    "kato", "yoshida", "yamada", "sasaki", "yamaguchi", "matsumoto", "inoue", "kimura", "hayashi",
+    "saito", "shimizu", "yamazaki", "mori", "ikeda", "hashimoto", "abe", "ishikawa", "yamashita",
+    "nakajima", "ishii", "ogawa", "maeda", "okada", "hasegawa", "fujita", "goto", "kondo", "murakami",
+    "endo", "aoki", "sakamoto", "fukuda", "ota", "nishimura", "fujii", "okamoto", "miura", "nakano",
+    "harada", "matsuda", "takeuchi",
+]
+
+priv const EN_CITY: [str; 60] = [
+    "New York", "Buffalo", "Los Angeles", "San Diego", "San Francisco", "Sacramento", "Chicago",
+    "Springfield", "Houston", "Dallas", "Austin", "El Paso", "Phoenix", "Tucson", "Philadelphia",
+    "Pittsburgh", "Jacksonville", "Miami", "Tampa", "Columbus", "Cleveland", "Charlotte", "Raleigh",
+    "Indianapolis", "Seattle", "Spokane", "Denver", "Boulder", "Boston", "Worcester", "Nashville",
+    "Memphis", "Detroit", "Ann Arbor", "Portland", "Eugene", "Las Vegas", "Louisville", "Baltimore",
+    "Milwaukee", "Madison", "Albuquerque", "Atlanta", "Savannah", "Minneapolis", "New Orleans",
+    "Honolulu", "Omaha", "Salt Lake City", "Boise", "Des Moines", "Richmond", "Charleston",
+    "Birmingham", "Little Rock", "Anchorage", "Burlington", "Providence", "Kansas City", "St. Louis",
+]
+
+priv const EN_STATE: [str; 60] = [
+    "New York", "New York", "California", "California", "California", "California", "Illinois",
+    "Illinois", "Texas", "Texas", "Texas", "Texas", "Arizona", "Arizona", "Pennsylvania",
+    "Pennsylvania", "Florida", "Florida", "Florida", "Ohio", "Ohio", "North Carolina", "North Carolina",
+    "Indiana", "Washington", "Washington", "Colorado", "Colorado", "Massachusetts", "Massachusetts",
+    "Tennessee", "Tennessee", "Michigan", "Michigan", "Oregon", "Oregon", "Nevada", "Kentucky",
+    "Maryland", "Wisconsin", "Wisconsin", "New Mexico", "Georgia", "Georgia", "Minnesota", "Louisiana",
+    "Hawaii", "Nebraska", "Utah", "Idaho", "Iowa", "Virginia", "South Carolina", "Alabama", "Arkansas",
+    "Alaska", "Vermont", "Rhode Island", "Missouri", "Missouri",
+]
+
+priv const EN_STATE_CODE: [str; 60] = [
+    "NY", "NY", "CA", "CA", "CA", "CA", "IL", "IL", "TX", "TX", "TX", "TX", "AZ", "AZ", "PA", "PA",
+    "FL", "FL", "FL", "OH", "OH", "NC", "NC", "IN", "WA", "WA", "CO", "CO", "MA", "MA", "TN", "TN",
+    "MI", "MI", "OR", "OR", "NV", "KY", "MD", "WI", "WI", "NM", "GA", "GA", "MN", "LA", "HI", "NE",
+    "UT", "ID", "IA", "VA", "SC", "AL", "AR", "AK", "VT", "RI", "MO", "MO",
+]
+
+priv const EN_ZIP: [str; 60] = [
+    "100##", "142##", "900##", "921##", "941##", "958##", "606##", "627##", "770##", "752##", "787##",
+    "799##", "850##", "857##", "191##", "152##", "322##", "331##", "336##", "432##", "441##", "282##",
+    "276##", "462##", "981##", "992##", "802##", "803##", "021##", "016##", "372##", "381##", "482##",
+    "481##", "972##", "974##", "891##", "402##", "212##", "532##", "537##", "871##", "303##", "314##",
+    "554##", "701##", "968##", "681##", "841##", "837##", "503##", "232##", "294##", "352##", "722##",
+    "995##", "054##", "029##", "641##", "631##",
+]
+
+priv const EN_STREET: [str; 40] = [
+    "Oak", "Maple", "Cedar", "Pine", "Elm", "Washington", "Lake", "Hill", "Walnut", "Spring", "North",
+    "Ridge", "Meadow", "Lincoln", "Church", "Willow", "Mill", "Jefferson", "Sunset", "Railroad",
+    "Jackson", "Cherry", "Highland", "Forest", "River", "Park", "Chestnut", "Franklin", "Adams",
+    "Dogwood", "Hickory", "Birch", "Laurel", "Magnolia", "Prospect", "Center", "Union", "Valley",
+    "Garden", "Harbor",
+]
+
+priv const EN_FIRM: [str; 5] = [
+    "Inc", "LLC", "Corp", "Group", "Co",
+]
+
+priv const GB_CITY: [str; 22] = [
+    "London", "London", "Manchester", "Birmingham", "Leeds", "Liverpool", "Bristol", "Sheffield",
+    "Newcastle upon Tyne", "Nottingham", "Oxford", "Cambridge", "Brighton", "York", "Edinburgh",
+    "Glasgow", "Aberdeen", "Dundee", "Cardiff", "Swansea", "Belfast", "Lisburn",
+]
+
+priv const GB_STATE: [str; 22] = [
+    "England", "England", "England", "England", "England", "England", "England", "England", "England",
+    "England", "England", "England", "England", "England", "Scotland", "Scotland", "Scotland",
+    "Scotland", "Wales", "Wales", "Northern Ireland", "Northern Ireland",
+]
+
+priv const GB_STATE_CODE: [str; 22] = [
+    "ENG", "ENG", "ENG", "ENG", "ENG", "ENG", "ENG", "ENG", "ENG", "ENG", "ENG", "ENG", "ENG", "ENG",
+    "SCT", "SCT", "SCT", "SCT", "WLS", "WLS", "NIR", "NIR",
+]
+
+priv const GB_ZIP: [str; 22] = [
+    "SW1A #@@", "E1 #@@", "M1 #@@", "B2 #@@", "LS1 #@@", "L1 #@@", "BS1 #@@", "S1 #@@", "NE1 #@@",
+    "NG1 #@@", "OX1 #@@", "CB2 #@@", "BN1 #@@", "YO1 #@@", "EH1 #@@", "G1 #@@", "AB10 #@@", "DD1 #@@",
+    "CF10 #@@", "SA1 #@@", "BT1 #@@", "BT28 #@@",
+]
+
+priv const GB_STREET: [str; 28] = [
+    "High", "Station", "Church", "Victoria", "Green", "Manor", "Park", "Queens", "Kings", "New",
+    "Grange", "London", "Mill", "Albert", "York", "Springfield", "George", "Broad", "School", "North",
+    "Stanley", "Chester", "Alexandra", "Windsor", "Richmond", "Grove", "Bridge", "Castle",
+]
+
+priv const GB_FIRM: [str; 4] = [
+    "Ltd", "PLC", "LLP", "Group",
+]
+
+priv const DE_CITY: [str; 26] = [
+    "Berlin", "Hamburg", "München", "Nürnberg", "Augsburg", "Köln", "Düsseldorf", "Dortmund", "Essen",
+    "Münster", "Frankfurt am Main", "Wiesbaden", "Stuttgart", "Karlsruhe", "Freiburg", "Leipzig",
+    "Dresden", "Bremen", "Hannover", "Kiel", "Mainz", "Erfurt", "Rostock", "Potsdam", "Saarbrücken",
+    "Magdeburg",
+]
+
+priv const DE_STATE: [str; 26] = [
+    "Berlin", "Hamburg", "Bayern", "Bayern", "Bayern", "Nordrhein-Westfalen", "Nordrhein-Westfalen",
+    "Nordrhein-Westfalen", "Nordrhein-Westfalen", "Nordrhein-Westfalen", "Hessen", "Hessen",
+    "Baden-Württemberg", "Baden-Württemberg", "Baden-Württemberg", "Sachsen", "Sachsen", "Bremen",
+    "Niedersachsen", "Schleswig-Holstein", "Rheinland-Pfalz", "Thüringen", "Mecklenburg-Vorpommern",
+    "Brandenburg", "Saarland", "Sachsen-Anhalt",
+]
+
+priv const DE_STATE_CODE: [str; 26] = [
+    "BE", "HH", "BY", "BY", "BY", "NW", "NW", "NW", "NW", "NW", "HE", "HE", "BW", "BW", "BW", "SN",
+    "SN", "HB", "NI", "SH", "RP", "TH", "MV", "BB", "SL", "ST",
+]
+
+priv const DE_ZIP: [str; 26] = [
+    "10###", "20###", "80###", "90###", "861##", "50###", "402##", "441##", "451##", "481##", "60###",
+    "651##", "70###", "761##", "791##", "041##", "010##", "281##", "301##", "241##", "551##", "990##",
+    "180##", "144##", "661##", "391##",
+]
+
+priv const DE_STREET: [str; 28] = [
+    "Hauptstraße", "Schulstraße", "Gartenstraße", "Bahnhofstraße", "Dorfstraße", "Bergstraße",
+    "Birkenweg", "Lindenstraße", "Kirchstraße", "Waldstraße", "Ringstraße", "Schillerstraße",
+    "Goethestraße", "Amselweg", "Wiesenweg", "Buchenweg", "Jahnstraße", "Feldstraße", "Mozartstraße",
+    "Rosenweg", "Friedhofstraße", "Mühlenweg", "Industriestraße", "Blumenstraße", "Marktplatz",
+    "Am Sportplatz", "Eichenweg", "Beethovenstraße",
+]
+
+priv const DE_FIRM: [str; 4] = [
+    "GmbH", "AG", "KG", "SE",
+]
+
+priv const FR_CITY: [str; 23] = [
+    "Paris", "Versailles", "Marseille", "Nice", "Lyon", "Grenoble", "Saint-Étienne", "Toulouse",
+    "Montpellier", "Nîmes", "Nantes", "Angers", "Strasbourg", "Reims", "Bordeaux", "Limoges", "Lille",
+    "Amiens", "Rennes", "Brest", "Dijon", "Tours", "Rouen",
+]
+
+priv const FR_STATE: [str; 23] = [
+    "Île-de-France", "Île-de-France", "Provence-Alpes-Côte d'Azur", "Provence-Alpes-Côte d'Azur",
+    "Auvergne-Rhône-Alpes", "Auvergne-Rhône-Alpes", "Auvergne-Rhône-Alpes", "Occitanie", "Occitanie",
+    "Occitanie", "Pays de la Loire", "Pays de la Loire", "Grand Est", "Grand Est", "Nouvelle-Aquitaine",
+    "Nouvelle-Aquitaine", "Hauts-de-France", "Hauts-de-France", "Bretagne", "Bretagne",
+    "Bourgogne-Franche-Comté", "Centre-Val de Loire", "Normandie",
+]
+
+priv const FR_STATE_CODE: [str; 23] = [
+    "IDF", "IDF", "PAC", "PAC", "ARA", "ARA", "ARA", "OCC", "OCC", "OCC", "PDL", "PDL", "GES", "GES",
+    "NAQ", "NAQ", "HDF", "HDF", "BRE", "BRE", "BFC", "CVL", "NOR",
+]
+
+priv const FR_ZIP: [str; 23] = [
+    "750##", "780##", "130##", "060##", "690##", "380##", "420##", "310##", "340##", "300##", "440##",
+    "490##", "670##", "510##", "330##", "870##", "590##", "800##", "350##", "292##", "210##", "370##",
+    "760##",
+]
+
+priv const FR_STREET: [str; 24] = [
+    "rue de l'Église", "place de l'Église", "rue de la Mairie", "Grande Rue", "rue du Moulin",
+    "rue de la Gare", "rue des Écoles", "rue Victor Hugo", "rue du Château", "rue Pasteur",
+    "avenue de la République", "rue de Verdun", "rue du Stade", "rue des Lilas", "rue Jean Jaurès",
+    "impasse des Acacias", "rue de la Fontaine", "boulevard Voltaire", "rue Molière", "rue des Jardins",
+    "avenue Jean Moulin", "rue de la Paix", "chemin des Vignes", "quai des Belges",
+]
+
+priv const FR_FIRM: [str; 4] = [
+    "SARL", "SA", "SAS", "SNC",
+]
+
+priv const ES_CITY: [str; 26] = [
+    "Madrid", "Barcelona", "Girona", "Tarragona", "Valencia", "Alicante", "Sevilla", "Málaga",
+    "Granada", "Córdoba", "Zaragoza", "Murcia", "Palma", "Las Palmas", "Bilbao", "Vitoria-Gasteiz",
+    "Valladolid", "Salamanca", "Toledo", "A Coruña", "Vigo", "Gijón", "Pamplona", "Santander",
+    "Logroño", "Badajoz",
+]
+
+priv const ES_STATE: [str; 26] = [
+    "Madrid", "Cataluña", "Cataluña", "Cataluña", "Comunidad Valenciana", "Comunidad Valenciana",
+    "Andalucía", "Andalucía", "Andalucía", "Andalucía", "Aragón", "Murcia", "Islas Baleares",
+    "Canarias", "País Vasco", "País Vasco", "Castilla y León", "Castilla y León", "Castilla-La Mancha",
+    "Galicia", "Galicia", "Asturias", "Navarra", "Cantabria", "La Rioja", "Extremadura",
+]
+
+priv const ES_STATE_CODE: [str; 26] = [
+    "MD", "CT", "CT", "CT", "VC", "VC", "AN", "AN", "AN", "AN", "AR", "MC", "IB", "CN", "PV", "PV",
+    "CL", "CL", "CM", "GA", "GA", "AS", "NC", "CB", "RI", "EX",
+]
+
+priv const ES_ZIP: [str; 26] = [
+    "280##", "080##", "170##", "430##", "460##", "030##", "410##", "290##", "180##", "140##", "500##",
+    "300##", "070##", "350##", "480##", "010##", "470##", "370##", "450##", "150##", "362##", "332##",
+    "310##", "390##", "260##", "060##",
+]
+
+priv const ES_STREET: [str; 24] = [
+    "Calle Mayor", "Calle Real", "Calle Nueva", "Avenida de la Constitución", "Calle San Juan",
+    "Calle de la Iglesia", "Plaza de España", "Calle del Sol", "Calle Cervantes", "Paseo del Prado",
+    "Calle Goya", "Avenida de Andalucía", "Calle Santa María", "Calle de la Fuente", "Ronda de Toledo",
+    "Calle Colón", "Plaza Mayor", "Calle Velázquez", "Calle Alcalá", "Gran Vía",
+    "Calle Rosalía de Castro", "Camino Viejo", "Avenida del Puerto", "Calle Olivo",
+]
+
+priv const ES_FIRM: [str; 4] = [
+    "S.L.", "S.A.", "S.C.", "S.L.U.",
+]
+
+priv const JA_CITY: [str; 21] = [
+    "千代田区", "新宿区", "渋谷区", "横浜市", "川崎市", "大阪市", "堺市", "名古屋市", "札幌市", "函館市", "福岡市", "北九州市", "神戸市", "京都市",
+    "仙台市", "広島市", "さいたま市", "千葉市", "新潟市", "金沢市", "那覇市",
+]
+
+priv const JA_STATE: [str; 21] = [
+    "東京都", "東京都", "東京都", "神奈川県", "神奈川県", "大阪府", "大阪府", "愛知県", "北海道", "北海道", "福岡県", "福岡県", "兵庫県", "京都府",
+    "宮城県", "広島県", "埼玉県", "千葉県", "新潟県", "石川県", "沖縄県",
+]
+
+priv const JA_STATE_CODE: [str; 21] = [
+    "13", "13", "13", "14", "14", "27", "27", "23", "01", "01", "40", "40", "28", "26", "04", "34",
+    "11", "12", "15", "17", "47",
+]
+
+priv const JA_ZIP: [str; 21] = [
+    "100-00##", "160-00##", "150-00##", "220-00##", "210-00##", "530-00##", "590-00##", "460-00##",
+    "060-00##", "040-00##", "810-00##", "800-00##", "650-00##", "600-80##", "980-00##", "730-00##",
+    "330-00##", "260-00##", "951-80##", "920-09##", "900-00##",
+]
+
+priv const JA_STREET: [str; 20] = [
+    "本町", "栄町", "中央", "緑町", "旭町", "桜町", "幸町", "泉町", "東町", "西町", "南町", "北町", "若葉町", "宮前", "新町", "元町",
+    "港町", "大手町", "丸の内", "青葉台",
+]
+
+priv const JA_FIRM: [str; 3] = [
+    "K.K.", "G.K.", "Holdings",
+]
+
+priv const STREET_TYPE: [str; 10] = [
+    "Street", "Avenue", "Road", "Drive", "Lane", "Court", "Boulevard", "Way", "Place", "Terrace",
+]
+
+priv const GB_STREET_TYPE: [str; 10] = [
+    "Street", "Road", "Lane", "Close", "Avenue", "Drive", "Gardens", "Terrace", "Crescent", "Way",
+]
+
+priv const JOB: [str; 72] = [
+    "Accountant", "Actuary", "Architect", "Baker", "Biologist", "Bookkeeper", "Bus Driver", "Carpenter",
+    "Chef", "Civil Engineer", "Copywriter", "Data Analyst", "Data Engineer", "Dentist", "Economist",
+    "Editor", "Electrician", "Event Planner", "Farmer", "Firefighter", "Florist", "Geologist",
+    "Graphic Designer", "HR Manager", "Illustrator", "Interpreter", "Journalist", "Judge",
+    "Lab Technician", "Lawyer", "Librarian", "Machinist", "Marketing Manager", "Mechanic", "Midwife",
+    "Museum Curator", "Musician", "Nurse", "Nutritionist", "Office Manager", "Optician", "Paramedic",
+    "Pharmacist", "Phlebotomist", "Photographer", "Physiotherapist", "Pilot", "Plumber",
+    "Police Officer", "Policy Adviser", "Product Manager", "Professor", "Project Manager",
+    "Psychologist", "Radiographer", "Receptionist", "Research Scientist", "Sales Representative",
+    "Security Analyst", "Social Worker", "Software Engineer", "Solicitor", "Statistician", "Surgeon",
+    "Surveyor", "Teacher", "Technical Writer", "Translator", "Urban Planner", "Veterinarian", "Welder",
+    "Zoologist",
+]
+
+priv const FIRM_A: [str; 36] = [
+    "Northwind", "Bluebird", "Copper", "Summit", "Harbor", "Lantern", "Granite", "Juniper", "Silver",
+    "Meridian", "Atlas", "Beacon", "Cobalt", "Driftwood", "Ember", "Falcon", "Garnet", "Horizon",
+    "Ironwood", "Keystone", "Lumen", "Maple", "Nimbus", "Orchard", "Pioneer", "Quarry", "Redwood",
+    "Sable", "Tidewater", "Umber", "Vertex", "Willow", "Zephyr", "Crimson", "Sanguine", "Scarlet",
+]
+
+priv const FIRM_B: [str; 20] = [
+    "Labs", "Systems", "Partners", "Foods", "Logistics", "Analytics", "Industries", "Media", "Health",
+    "Robotics", "Energy", "Software", "Studios", "Capital", "Textiles", "Outfitters", "Mobility",
+    "Networks", "Materials", "Works",
+]
+
+priv const PITCH_A: [str; 30] = [
+    "Adaptive", "Automated", "Balanced", "Configurable", "Customizable", "Decentralized", "Distributed",
+    "Ergonomic", "Extended", "Focused", "Horizontal", "Integrated", "Intuitive", "Managed", "Networked",
+    "Open", "Optimized", "Organic", "Persistent", "Progressive", "Reactive", "Robust", "Seamless",
+    "Secure", "Streamlined", "Synchronized", "Universal", "Virtual", "Versatile", "Visionary",
+]
+
+priv const PITCH_B: [str; 30] = [
+    "asynchronous", "bandwidth-aware", "client-driven", "coherent", "composite", "contextual",
+    "cross-platform", "data-driven", "discrete", "dynamic", "encompassing", "event-driven",
+    "fault-tolerant", "high-level", "human-centred", "incremental", "interactive", "local",
+    "logistical", "mission-critical", "modular", "multi-region", "next-generation", "offline-first",
+    "real-time", "responsive", "scalable", "stateless", "systematic", "zero-downtime",
+]
+
+priv const PITCH_C: [str; 30] = [
+    "adapter", "alliance", "analyzer", "architecture", "archive", "array", "benchmark", "capability",
+    "circuit", "collaboration", "core", "dashboard", "database", "encryption", "forecast", "framework",
+    "frame", "gateway", "hub", "infrastructure", "interface", "knowledge-base", "matrix", "middleware",
+    "migration", "model", "monitor", "pipeline", "protocol", "toolset",
+]
+
+priv const PRODUCT_A: [str; 16] = [
+    "Small", "Ergonomic", "Rustic", "Intelligent", "Gorgeous", "Practical", "Sleek", "Handcrafted",
+    "Refined", "Compact", "Lightweight", "Recycled", "Durable", "Classic", "Modern", "Foldable",
+]
+
+priv const PRODUCT_B: [str; 14] = [
+    "Steel", "Wooden", "Cotton", "Granite", "Rubber", "Bamboo", "Leather", "Ceramic", "Copper", "Linen",
+    "Glass", "Marble", "Wool", "Aluminium",
+]
+
+priv const PRODUCT_C: [str; 20] = [
+    "Chair", "Lamp", "Keyboard", "Table", "Shoes", "Backpack", "Kettle", "Watch", "Gloves", "Mug",
+    "Notebook", "Bicycle", "Bench", "Wallet", "Clock", "Shirt", "Headphones", "Towel", "Bottle",
+    "Umbrella",
+]
+
+priv const CATEGORY: [str; 20] = [
+    "Books", "Movies", "Music", "Games", "Electronics", "Computers", "Home", "Garden", "Tools",
+    "Grocery", "Health", "Beauty", "Toys", "Clothing", "Shoes", "Jewelry", "Sports", "Outdoors",
+    "Automotive", "Office",
+]
+
+priv const DEPARTMENT: [str; 16] = [
+    "Engineering", "Product", "Design", "Marketing", "Sales", "Finance", "Legal", "Operations",
+    "Support", "People", "Research", "Security", "Data", "Procurement", "Facilities", "Communications",
+]
+
+priv const WORD: [str; 113] = [
+    "lorem", "ipsum", "dolor", "sit", "amet", "consectetur", "adipiscing", "elit", "sed", "do",
+    "eiusmod", "tempor", "incididunt", "ut", "labore", "et", "dolore", "magna", "aliqua", "enim", "ad",
+    "minim", "veniam", "quis", "nostrud", "exercitation", "ullamco", "laboris", "nisi", "aliquip", "ex",
+    "ea", "commodo", "consequat", "duis", "aute", "irure", "in", "reprehenderit", "voluptate", "velit",
+    "esse", "cillum", "fugiat", "nulla", "pariatur", "excepteur", "sint", "occaecat", "cupidatat",
+    "non", "proident", "sunt", "culpa", "qui", "officia", "deserunt", "mollit", "anim", "id", "est",
+    "laborum", "at", "vero", "eos", "accusamus", "iusto", "odio", "dignissimos", "ducimus",
+    "blanditiis", "praesentium", "voluptatum", "deleniti", "atque", "corrupti", "quos", "dolores",
+    "quas", "molestias", "excepturi", "provident", "similique", "mollitia", "animi", "harum", "quidem",
+    "rerum", "facilis", "expedita", "distinctio", "nam", "libero", "tempore", "cum", "soluta", "nobis",
+    "eligendi", "optio", "cumque", "nihil", "impedit", "quo", "minus", "quod", "maxime", "placeat",
+    "facere", "possimus", "omnis", "voluptas", "assumenda", "repellendus",
+]
+
+priv const COLOR: [str; 32] = [
+    "red", "crimson", "scarlet", "orange", "amber", "gold", "yellow", "lime", "green", "teal", "cyan",
+    "azure", "blue", "navy", "indigo", "violet", "purple", "magenta", "pink", "rose", "maroon", "brown",
+    "tan", "beige", "olive", "mint", "turquoise", "silver", "gray", "black", "white", "ivory",
+]
+
+priv const COUNTRY: [str; 90] = [
+    "Argentina", "Australia", "Austria", "Bangladesh", "Belgium", "Bolivia", "Brazil", "Bulgaria",
+    "Cambodia", "Cameroon", "Canada", "Chile", "China", "Colombia", "Costa Rica", "Côte d'Ivoire",
+    "Croatia", "Cyprus", "Czechia", "Denmark", "Ecuador", "Egypt", "Estonia", "Ethiopia", "Fiji",
+    "Finland", "France", "Germany", "Ghana", "Greece", "Guatemala", "Hungary", "Iceland", "India",
+    "Indonesia", "Ireland", "Israel", "Italy", "Jamaica", "Japan", "Jordan", "Kazakhstan", "Kenya",
+    "Latvia", "Lebanon", "Lithuania", "Luxembourg", "Malaysia", "Malta", "Mexico", "Mongolia",
+    "Morocco", "Namibia", "Nepal", "Netherlands", "New Zealand", "Nigeria", "Norway", "Pakistan",
+    "Panama", "Peru", "Philippines", "Poland", "Portugal", "Romania", "Rwanda", "Saudi Arabia",
+    "Senegal", "Serbia", "Singapore", "Slovakia", "Slovenia", "South Africa", "South Korea", "Spain",
+    "Sri Lanka", "Sweden", "Switzerland", "Tanzania", "Thailand", "Tunisia", "Türkiye", "Uganda",
+    "Ukraine", "United Arab Emirates", "United Kingdom", "United States", "Uruguay", "Vietnam",
+    "Zambia",
+]
+
+priv const COUNTRY_CODE: [str; 90] = [
+    "AR", "AU", "AT", "BD", "BE", "BO", "BR", "BG", "KH", "CM", "CA", "CL", "CN", "CO", "CR", "CI",
+    "HR", "CY", "CZ", "DK", "EC", "EG", "EE", "ET", "FJ", "FI", "FR", "DE", "GH", "GR", "GT", "HU",
+    "IS", "IN", "ID", "IE", "IL", "IT", "JM", "JP", "JO", "KZ", "KE", "LV", "LB", "LT", "LU", "MY",
+    "MT", "MX", "MN", "MA", "NA", "NP", "NL", "NZ", "NG", "NO", "PK", "PA", "PE", "PH", "PL", "PT",
+    "RO", "RW", "SA", "SN", "RS", "SG", "SK", "SI", "ZA", "KR", "ES", "LK", "SE", "CH", "TZ", "TH",
+    "TN", "TR", "UG", "UA", "AE", "GB", "US", "UY", "VN", "ZM",
+]
+
+priv const CURRENCY: [str; 36] = [
+    "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "CNY", "INR", "BRL", "MXN", "ZAR", "SEK",
+    "NOK", "DKK", "PLN", "CZK", "HUF", "TRY", "KRW", "SGD", "HKD", "THB", "IDR", "MYR", "PHP", "ILS",
+    "AED", "SAR", "EGP", "NGN", "KES", "CLP", "COP", "PEN",
+]
+
+priv const TIMEZONE: [str; 29] = [
+    "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Sao_Paulo",
+    "America/Mexico_City", "America/Toronto", "Europe/London", "Europe/Paris", "Europe/Berlin",
+    "Europe/Madrid", "Europe/Rome", "Europe/Warsaw", "Europe/Istanbul", "Africa/Cairo", "Africa/Lagos",
+    "Africa/Nairobi", "Africa/Johannesburg", "Asia/Dubai", "Asia/Karachi", "Asia/Kolkata",
+    "Asia/Bangkok", "Asia/Shanghai", "Asia/Singapore", "Asia/Tokyo", "Asia/Seoul", "Australia/Sydney",
+    "Pacific/Auckland", "UTC",
+]
+
+priv const USER_AGENT: [str; 8] = [
+   
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:143.0) Gecko/20100101 Firefox/143.0",
+    "Mozilla/5.0 (X11; Linux x86_64; rv:143.0) Gecko/20100101 Firefox/143.0",
+    "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36",
+]
+
+priv const EMOJI: [str; 30] = [
+    "😀", "😂", "😍", "🤔", "😎", "🥳", "😴", "🤖", "👻", "🎉", "🔥", "💡", "🚀", "🌍", "🌈", "🍕", "🍎", "☕", "🐶", "🐱",
+    "🦊", "🐼", "🦄", "🐢", "🌻", "🌵", "⚽", "🎸", "📚", "🩸",
+]
+
+priv const MIME: [str; 16] = [
+    "application/json", "application/pdf", "application/zip", "text/csv", "text/html", "text/plain",
+    "text/markdown", "image/png", "image/jpeg", "image/webp", "image/svg+xml", "audio/mpeg",
+    "audio/flac", "video/mp4", "application/xml", "application/sql",
+]
+
+priv const EXTENSION: [str; 16] = [
+    "json", "pdf", "zip", "csv", "html", "txt", "md", "png", "jpg", "webp", "svg", "mp3", "flac", "mp4",
+    "xml", "sql",
+]
+
+priv const MONTH: [str; 12] = [
+    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+    "November", "December",
+]
+
+priv const WEEKDAY: [str; 7] = [
+    "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+]
+
+/// A female first name.
+priv fn push_female(mut out: std.bytes.Bytes, l: Locale, x: u64) {
+    match l {
+        .EnUs => out.push_str(EN_FEMALE[pick(x, 99)]),
+        .EnGb => out.push_str(EN_FEMALE[pick(x, 99)]),
+        .DeDe => out.push_str(DE_FEMALE[pick(x, 45)]),
+        .FrFr => out.push_str(FR_FEMALE[pick(x, 45)]),
+        .EsEs => out.push_str(ES_FEMALE[pick(x, 45)]),
+        .JaJp => out.push_str(JA_FEMALE[pick(x, 30)]),
+    }
+}
+
+/// A male first name.
+priv fn push_male(mut out: std.bytes.Bytes, l: Locale, x: u64) {
+    match l {
+        .EnUs => out.push_str(EN_MALE[pick(x, 100)]),
+        .EnGb => out.push_str(EN_MALE[pick(x, 100)]),
+        .DeDe => out.push_str(DE_MALE[pick(x, 45)]),
+        .FrFr => out.push_str(FR_MALE[pick(x, 45)]),
+        .EsEs => out.push_str(ES_MALE[pick(x, 45)]),
+        .JaJp => out.push_str(JA_MALE[pick(x, 30)]),
+    }
+}
+
+/// A family name.
+priv fn push_last(mut out: std.bytes.Bytes, l: Locale, x: u64) {
+    match l {
+        .EnUs => out.push_str(EN_LAST[pick(x, 213)]),
+        .EnGb => out.push_str(GB_LAST[pick(x, 105)]),
+        .DeDe => out.push_str(DE_LAST[pick(x, 65)]),
+        .FrFr => out.push_str(FR_LAST[pick(x, 65)]),
+        .EsEs => out.push_str(ES_LAST[pick(x, 65)]),
+        .JaJp => out.push_str(JA_LAST[pick(x, 50)]),
+    }
+}
+
+/// A female first name in plain letters.
+priv fn push_female_latin(mut out: std.bytes.Bytes, l: Locale, x: u64) {
+    match l {
+        .EnUs => out.push_str(EN_FEMALE_LATIN[pick(x, 99)]),
+        .EnGb => out.push_str(EN_FEMALE_LATIN[pick(x, 99)]),
+        .DeDe => out.push_str(DE_FEMALE_LATIN[pick(x, 45)]),
+        .FrFr => out.push_str(FR_FEMALE_LATIN[pick(x, 45)]),
+        .EsEs => out.push_str(ES_FEMALE_LATIN[pick(x, 45)]),
+        .JaJp => out.push_str(JA_FEMALE_LATIN[pick(x, 30)]),
+    }
+}
+
+/// A male first name in plain letters.
+priv fn push_male_latin(mut out: std.bytes.Bytes, l: Locale, x: u64) {
+    match l {
+        .EnUs => out.push_str(EN_MALE_LATIN[pick(x, 100)]),
+        .EnGb => out.push_str(EN_MALE_LATIN[pick(x, 100)]),
+        .DeDe => out.push_str(DE_MALE_LATIN[pick(x, 45)]),
+        .FrFr => out.push_str(FR_MALE_LATIN[pick(x, 45)]),
+        .EsEs => out.push_str(ES_MALE_LATIN[pick(x, 45)]),
+        .JaJp => out.push_str(JA_MALE_LATIN[pick(x, 30)]),
+    }
+}
+
+/// A family name in plain letters.
+priv fn push_last_latin(mut out: std.bytes.Bytes, l: Locale, x: u64) {
+    match l {
+        .EnUs => out.push_str(EN_LAST_LATIN[pick(x, 213)]),
+        .EnGb => out.push_str(GB_LAST_LATIN[pick(x, 105)]),
+        .DeDe => out.push_str(DE_LAST_LATIN[pick(x, 65)]),
+        .FrFr => out.push_str(FR_LAST_LATIN[pick(x, 65)]),
+        .EsEs => out.push_str(ES_LAST_LATIN[pick(x, 65)]),
+        .JaJp => out.push_str(JA_LAST_LATIN[pick(x, 50)]),
+    }
+}
+
+/// A city.
+priv fn push_city(mut out: std.bytes.Bytes, l: Locale, x: u64) {
+    match l {
+        .EnUs => out.push_str(EN_CITY[pick(x, 60)]),
+        .EnGb => out.push_str(GB_CITY[pick(x, 22)]),
+        .DeDe => out.push_str(DE_CITY[pick(x, 26)]),
+        .FrFr => out.push_str(FR_CITY[pick(x, 23)]),
+        .EsEs => out.push_str(ES_CITY[pick(x, 26)]),
+        .JaJp => out.push_str(JA_CITY[pick(x, 21)]),
+    }
+}
+
+/// The state, region or prefecture of the city the same draw picks.
+priv fn push_state(mut out: std.bytes.Bytes, l: Locale, x: u64) {
+    match l {
+        .EnUs => out.push_str(EN_STATE[pick(x, 60)]),
+        .EnGb => out.push_str(GB_STATE[pick(x, 22)]),
+        .DeDe => out.push_str(DE_STATE[pick(x, 26)]),
+        .FrFr => out.push_str(FR_STATE[pick(x, 23)]),
+        .EsEs => out.push_str(ES_STATE[pick(x, 26)]),
+        .JaJp => out.push_str(JA_STATE[pick(x, 21)]),
+    }
+}
+
+/// Its short code.
+priv fn push_state_code(mut out: std.bytes.Bytes, l: Locale, x: u64) {
+    match l {
+        .EnUs => out.push_str(EN_STATE_CODE[pick(x, 60)]),
+        .EnGb => out.push_str(GB_STATE_CODE[pick(x, 22)]),
+        .DeDe => out.push_str(DE_STATE_CODE[pick(x, 26)]),
+        .FrFr => out.push_str(FR_STATE_CODE[pick(x, 23)]),
+        .EsEs => out.push_str(ES_STATE_CODE[pick(x, 26)]),
+        .JaJp => out.push_str(JA_STATE_CODE[pick(x, 21)]),
+    }
+}
+
+/// A street name without its number.
+priv fn push_street_name(mut out: std.bytes.Bytes, l: Locale, x: u64) {
+    match l {
+        .EnUs => out.push_str(EN_STREET[pick(x, 40)]),
+        .EnGb => out.push_str(GB_STREET[pick(x, 28)]),
+        .DeDe => out.push_str(DE_STREET[pick(x, 28)]),
+        .FrFr => out.push_str(FR_STREET[pick(x, 24)]),
+        .EsEs => out.push_str(ES_STREET[pick(x, 24)]),
+        .JaJp => out.push_str(JA_STREET[pick(x, 20)]),
+    }
+}
+
+/// A legal form for a company.
+priv fn push_firm_suffix(mut out: std.bytes.Bytes, l: Locale, x: u64) {
+    match l {
+        .EnUs => out.push_str(EN_FIRM[pick(x, 5)]),
+        .EnGb => out.push_str(GB_FIRM[pick(x, 4)]),
+        .DeDe => out.push_str(DE_FIRM[pick(x, 4)]),
+        .FrFr => out.push_str(FR_FIRM[pick(x, 4)]),
+        .EsEs => out.push_str(ES_FIRM[pick(x, 4)]),
+        .JaJp => out.push_str(JA_FIRM[pick(x, 3)]),
+    }
+}
+
+/// A postal code that belongs to the city the same `x` picks; `r` fills in its digits.
+priv fn push_zip(mut out: std.bytes.Bytes, l: Locale, x: u64, r: u64) {
+    match l {
+        .EnUs => push_pattern(mut out, EN_ZIP[pick(x, 60)], r),
+        .EnGb => push_pattern(mut out, GB_ZIP[pick(x, 22)], r),
+        .DeDe => push_pattern(mut out, DE_ZIP[pick(x, 26)], r),
+        .FrFr => push_pattern(mut out, FR_ZIP[pick(x, 23)], r),
+        .EsEs => push_pattern(mut out, ES_ZIP[pick(x, 26)], r),
+        .JaJp => push_pattern(mut out, JA_ZIP[pick(x, 21)], r),
+    }
+}

@@ -1,0 +1,641 @@
+/// Fake Blood. A sample, a suspect who does not exist, and a million more like her.
+/// Cut to the narration in assets/fakeblood: `Cue` holds when each line starts, and every picture is
+/// timed from those lines. Stage coordinates are 960 x 540 points. Times are seconds.
+namespace bloodshot.fake_blood_film
+
+priv const RED: ui.Color = ui.Color.srgb(240u8, 62u8, 50u8, 1.0)
+priv const HOT: ui.Color = ui.Color.srgb(255u8, 226u8, 216u8, 1.0)
+priv const MID: ui.Color = ui.Color.srgb(188u8, 48u8, 42u8, 1.0)
+priv const DIM: ui.Color = ui.Color.srgb(132u8, 38u8, 35u8, 1.0)
+priv const PAPER: ui.Color = ui.Color.srgb(38u8, 9u8, 11u8, 1.0)
+priv const EDGE: ui.Color = ui.Color.srgb(120u8, 28u8, 28u8, 1.0)
+
+priv const SERIF: u8 = 16
+priv const MONO: u8 = 17
+priv const CELL: f32 = 0.6
+
+// Where each set begins.
+priv const EVERYWHERE: f32 = 4.0
+priv const SAMPLE: f32 = 6.5
+priv const SUSPECT: f32 = 9.0
+priv const CROWD: f32 = 16.0
+priv const VIALS: f32 = 23.0
+priv const BOARD: f32 = 32.5
+priv const MATCH: f32 = 45.0
+priv const WHOSE: f32 = 49.0
+priv const NOBODY: f32 = 51.5
+priv const TITLE: f32 = 53.5
+priv const END: f32 = 62.0
+
+pub struct Cue { file: str, at: f32 }
+priv const CUES: [Cue; 25] = [
+    Cue { file: "this", at: 1.25 }, Cue { file: "where", at: 4.05 }, Cue { file: "sample", at: 6.6 },
+    Cue { file: "name", at: 9.2 }, Cue { file: "city", at: 10.8 }, Cue { file: "type", at: 12.45 },
+    Cue { file: "exist", at: 13.95 }, Cue { file: "neither", at: 16.1 }, Cue { file: "million", at: 18.2 },
+    Cue { file: "third", at: 20.5 }, Cue { file: "rust", at: 23.6 }, Cue { file: "go", at: 25.4 },
+    Cue { file: "node", at: 27.3 }, Cue { file: "python", at: 29.3 }, Cue { file: "schema", at: 32.7 },
+    Cue { file: "order", at: 35.7 }, Cue { file: "thread", at: 38.2 }, Cue { file: "loose", at: 40.5 },
+    Cue { file: "find", at: 42.95 }, Cue { file: "seed", at: 45.15 }, Cue { file: "whose", at: 49.35 },
+    Cue { file: "nobody", at: 51.75 }, Cue { file: "title", at: 53.55 }, Cue { file: "tag", at: 55.6 },
+    Cue { file: "harm", at: 59.3 },
+]
+
+pub struct Wide { text: str, em: f32 }
+
+pub struct Film { pub wide: Vec<Wide> }
+
+priv const SIGNS: [str; 33] = [
+    "BLOOD", "FAKE", "NOBODY'S.", "IN BLOOD", "WHOSE BLOOD IS IT?", "MATCH", "1,000,000", "0.36 s", "0 VIOLATIONS",
+    "Realistic fake data, written in Blood.", "No one was harmed.", "ONE MILLION ROWS", "fake-blood",
+    "TERMINAL", "BROWSER", "SHELL", "COMPILER", "EMULATOR", "SPREADSHEET", "MUSIC PLAYER", "RUNTIME", "EDITOR",
+    "DATABASE", "FILM STUDIO", "SEARCH", "Rust", "Go", "Node", "Python", "Every order has a customer.",
+    "Every thread leads somewhere.", "Postgres looked for a loose end.", "It didn't find one.",
+]
+
+priv const REWRITES: [str; 12] = [
+    "TERMINAL", "BROWSER", "SHELL", "COMPILER", "EMULATOR", "MUSIC PLAYER", "RUNTIME", "EDITOR", "SPREADSHEET",
+    "DATABASE", "SEARCH", "FILM STUDIO",
+]
+
+priv fn em(f: Film, text: str) -> f32 {
+    for w in f.wide { if w.text == text { return w.em } }
+    text.len().to_f32() * 0.5
+}
+
+// Time.
+
+priv fn ramp(t: f32, from: f32, dur: f32) -> f32 { ui.clamp01((t - from) / dur) }
+priv fn ease(u: f32) -> f32 { u * u * (3.0 - 2.0 * u) }
+priv fn land(u: f32) -> f32 { let x = 1.0 - ui.clamp01(u); 1.0 - x * x * x * x }
+priv fn fade(c: ui.Color, a: f32) -> ui.Color { ui.Color { a: c.a * ui.clamp01(a), ..c } }
+priv fn between(a: f32, b: f32, u: f32) -> f32 { a + (b - a) * u }
+/// A flicker that settles: a tube light catching.
+priv fn catch_light(t: f32, at: f32) -> f32 {
+    if t < at { return 0.0 }
+    let x = t - at
+    if x < 0.05 { 0.9 } else if x < 0.09 { 0.2 } else if x < 0.15 { 0.85 } else if x < 0.19 { 0.45 } else { 1.0 }
+}
+
+// Drawing.
+
+priv fn say(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, key: str, text: str, x: f32, y: f32, size: f32, face: u8, ink: ui.Color) {
+    if text.is_empty() || ink.a <= 0.004 { return }
+    let w = text.len().to_f32() * size * 0.95 + 12.0
+    let h = bloodshot.line_height(size)
+    let place = stage.place_at(mut v, key, x, y, w, h)
+    let style = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(ink) })
+    v.text_box("t", text, ui.Sizing.Fixed { pt: w }, ui.Sizing.Fixed { pt: h }, style)
+    v.end(move place)
+}
+
+priv fn center(f: Film, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, key: str, text: str, x: f32, y: f32, size: f32, ink: ui.Color) {
+    say(mut v, mut stage, key, text, x - em(f, text) * size * 0.5, y, size, SERIF, ink)
+}
+
+priv fn mono_center(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, key: str, text: str, x: f32, y: f32, size: f32, ink: ui.Color) {
+    say(mut v, mut stage, key, text, x - text.len().to_f32() * size * CELL * 0.5, y, size, MONO, ink)
+}
+
+priv fn block(mut v: ui.View<bloodshot.PreviewMsg>, key: str, x: f32, y: f32, w: f32, h: f32, radius: f32, fill: ui.Color, border: ui.Color, border_w: f32) {
+    if w <= 0.0 || h <= 0.0 { return }
+    let _ = bloodshot.draw_panel_spec(mut v, key, ui.Rect.new(x, y, w, h), bloodshot.PanelSpec { radius, fill, border, border_w })
+}
+
+priv fn glow(mut stage: bloodshot.Stage, v: ui.View<bloodshot.PreviewMsg>, power: f32) {
+    stage.layer_effect(bloodshot.gpu.LayerEffect.glow(bloodshot.gpu.Glow {
+        threshold: 0.0, knee: 0.0, tint: ui.Color.srgb(255u8, 42u8, 34u8, 1.0), radius_px: 58.0, decay: 0.42, intensity: power, alpha_falloff: 0.9
+    }))
+    stage.layer_end(v)
+}
+
+/// Scale about a point, with a hit that overshoots and rings down.
+priv fn punch(t: f32, at: f32, x: f32, y: f32, from: f32) -> bloodshot.gpu.LayerTransform {
+    let u = land(ramp(t, at, 0.17))
+    let ring = if t > at + 0.1 { 0.012 * std.f32.exp(-(t - at) * 9.0) * std.f32.sin((t - at) * 60.0) } else { 0.0 }
+    let s = between(from, 1.0, u) + ring
+    bloodshot.gpu.LayerTransform { anchor_x: x, anchor_y: y, sx: s, sy: s, opacity: ramp(t, at, 0.05), blur_px: (1.0 - u) * 14.0 }
+}
+
+priv fn set(mut stage: bloodshot.Stage, t: f32, p: [f32; 16]) {
+    stage.full_frame(bloodshot.gpu.ShaderKind.custom(bloodshot.gpu.CUSTOM_SHADER_CRIME, p), t)
+}
+
+priv fn smoke(mut stage: bloodshot.Stage, t: f32, amount: f32, x: f32, y: f32, reach: f32) {
+    let p: [f32; 16] = [0.0; 16]
+    p[1] = amount
+    p[2] = x
+    p[3] = y
+    p[4] = reach
+    set(mut stage, t, p)
+}
+
+priv const HORIZON: f32 = 336.0
+priv const CONTACT: f32 = 408.0
+
+priv fn pool(mut stage: bloodshot.Stage, t: f32, drop_y: f32, radius: f32, stretch: f32, age_a: f32, age_b: f32, light: f32) {
+    let p: [f32; 16] = [0.0; 16]
+    p[0] = 1.0
+    p[1] = HORIZON
+    p[2] = drop_y
+    p[3] = radius
+    p[4] = age_a
+    p[5] = age_b
+    p[6] = light
+    p[7] = stretch
+    p[8] = CONTACT
+    set(mut stage, t, p)
+}
+
+/// A word standing on the far shore, and its broken reflection.
+priv fn mirrored(f: Film, t: f32, at: f32, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>, text: str, size: f32, stir: f32) {
+    let lit = catch_light(t, at)
+    if lit <= 0.0 { return }
+    // The serif's capitals fill from 0.29 to 1.01 of its size below the line's top.
+    let y = HORIZON - 5.0 - size * 1.01
+    let sway = 1.0 + 0.010 * (t - at)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: 480.0, anchor_y: HORIZON + 2.0, sx: sway, sy: -0.74 * sway, opacity: 0.50 * lit, blur_px: 3.0 })
+    center(f, mut v, mut stage, "shadow", text, 480.0, y, size, RED)
+    stage.layer_effect(bloodshot.gpu.LayerEffect.turbulent_displace(bloodshot.gpu.NoiseField {
+        scale_x_px: 900.0, scale_y_px: 30.0, evolution: t * 1.1, seed: 5, octaves: 1
+    }, 16.0 + stir * 34.0, 4.0, .Transparent))
+    stage.layer_end(v)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: 480.0, anchor_y: HORIZON, sx: sway, sy: sway, opacity: lit })
+    center(f, mut v, mut stage, "word", text, 480.0, y, size, RED)
+    glow(mut stage, v, 1.5)
+}
+
+// The sets.
+
+priv fn opening(f: Film, t: f32, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let hit: f32 = 0.95
+    let u = ui.clamp01((t + 0.12) / (hit + 0.12))
+    let y = between(84.0, CONTACT - 6.0, u * u)
+    let gone = t >= hit
+    pool(mut stage, t, y, if gone { 0.0 } else { 44.0 }, 0.75 * u, t - hit, t - hit - 0.42, between(0.75, 1.0, ramp(t, hit, 0.4)))
+    mirrored(f, t, 1.82, mut stage, mut v, "BLOOD", 218.0, std.f32.exp(-(t - hit) * 1.2))
+}
+
+priv fn everywhere(f: Film, t: f32, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let step: f32 = 2.5 / 12.0
+    let i = std.num.min(((t - EVERYWHERE) / step).to_u64(), 11)
+    let at = EVERYWHERE + i.to_f32() * step
+    let side: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+    smoke(mut stage, t, 0.9 + 0.8 * std.f32.exp(-(t - at) * 14.0), 480.0 + side * 190.0, 250.0, 420.0)
+    let u = land(ramp(t, at, 0.14))
+    let grow = 1.0 + 0.05 * (t - EVERYWHERE)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: 480.0, anchor_y: 270.0, sx: grow, sy: grow })
+    center(f, mut v, mut stage, "what", REWRITES[i], 480.0 + side * (1.0 - u) * 46.0, 96.0, 128.0, RED)
+    center(f, mut v, mut stage, "in", "IN BLOOD", 480.0, 262.0, 128.0, HOT)
+    glow(mut stage, v, 1.3)
+}
+
+priv fn prints(mut stage: bloodshot.Stage, t: f32, x: f32, y: f32, h: f32, scan: f32, gain: f32, tint: ui.Color) {
+    let p: [f32; 16] = [0.0; 16]
+    p[0] = tint.r
+    p[1] = tint.g
+    p[2] = tint.b
+    p[3] = gain
+    p[4] = scan
+    p[5] = 3.0
+    p[6] = 1.0
+    stage.shader(ui.Rect.new(x - h * 0.42, y - h * 0.5, h * 0.84, h), bloodshot.gpu.ShaderKind.custom(bloodshot.gpu.CUSTOM_SHADER_PRINT, p), t, 1.0)
+}
+
+priv fn sample_scene(t: f32, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let x = t - SAMPLE
+    smoke(mut stage, t, 0.55, 660.0, 270.0, 330.0)
+    let scan = ease(ramp(x, 0.1, 1.55))
+    prints(mut stage, t, 660.0, 272.0 , 440.0 + 26.0 * x, scan, 1.0, RED)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: 200.0, anchor_y: 270.0, sx: 1.0 + 0.02 * x, sy: 1.0 + 0.02 * x })
+    say(mut v, mut stage, "sample", "SAMPLE", 84.0, 120.0, 54.0, SERIF, fade(RED, catch_light(x, 0.05)))
+    say(mut v, mut stage, "number", "344", 78.0, 150.0, 190.0, SERIF, fade(RED, catch_light(x, 0.2)))
+    let blink: f32 = if x > 1.72 && ((x * 7.0).to_u64() % 2 == 0 || x > 2.2) { 1.0 } else { 0.0 }
+    say(mut v, mut stage, "state", if x < 1.72 { "ANALYSING" } else { "NO SUCH PERSON" }, 86.0, 376.0, 21.0, MONO, if x < 1.72 { MID } else { fade(HOT, blink) })
+    glow(mut stage, v, 1.2)
+}
+
+/// `text` as far as it has been typed.
+priv fn typed(text: str, u: f32) -> str {
+    let n = (ui.clamp01(u) * text.len().to_f32() + 0.001).to_u64()
+    let part: view str = text[0..n]
+    part.to_owned()
+}
+
+priv fn hero_zoom(t: f32) -> f32 {
+    if t < CROWD { return between(352.0, 386.0, ease(ramp(t, SUSPECT, 7.0))) }
+    386.0 * std.f32.exp(-3.55 * ease(ramp(t, CROWD, 3.9))) - 0.35 * std.num.max(t - 19.9, 0.0)
+}
+
+priv fn crowd(f: Film, t: f32, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let zoom = hero_zoom(t)
+    let gone = ramp(t, 14.78, 0.35)
+    let shake = std.f32.exp(-std.num.max(t - 14.95, 0.0) * 11.0) * (if t > 14.95 { 1.0 } else { 0.0 })
+    let p: [f32; 16] = [0.0; 16]
+    p[0] = 2.0
+    p[1] = zoom
+    p[2] = shake * 0.02 * std.f32.sin(t * 90.0)
+    p[3] = shake * 0.02 * std.f32.cos(t * 77.0)
+    p[4] = if t < CROWD { 0.4 } else { between(0.4, 78.0, ramp(t, CROWD, 4.0) * ramp(t, CROWD, 4.0) * ramp(t, CROWD, 4.0)) }
+    p[5] = if t < 18.55 { 1.0 } else { between(1.0, 0.30, ramp(t, 18.55, 0.35)) }
+    // The face flickers out on "exist", and only comes back as one of many.
+    let flicker: f32 = if t < 14.55 { 1.0 } else if (t * 31.0).to_u64() % 2 == 0 { 0.9 } else { 0.25 }
+    p[6] = ramp(t, 9.1, 0.5) * flicker * (1.0 - 0.80 * gone)
+    p[8] = ramp(t, CROWD + 0.9, 0.7)
+    p[7] = catch_light(t, SUSPECT) * (if t < CROWD { 1.0 } else { between(1.0, 0.7, ramp(t, CROWD, 1.0)) })
+    set(mut stage, t, p)
+
+    if t < CROWD + 1.7 {
+        // Everything typed on her card, laid out at 360 and carried by the zoom.
+        let s = zoom / 360.0
+        let a = 1.0 - ramp(t, CROWD + 0.7, 0.8)
+        let held = a * (1.0 - 0.62 * gone)
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: 480.0, anchor_y: 270.0, sx: s, sy: s, tx: -shake * 7.0 * std.f32.sin(t * 90.0) })
+        say(mut v, mut stage, "first", typed("OLIVIA", ramp(t, 9.25, 0.42)), 428.0, 128.0, 52.0, SERIF, fade(RED, held))
+        say(mut v, mut stage, "last", typed("POWELL", ramp(t, 9.8, 0.42)), 428.0, 176.0, 52.0, SERIF, fade(RED, held))
+        say(mut v, mut stage, "city", typed("DENVER, COLORADO", ramp(t, 10.8, 1.1)), 430.0, 262.0, 15.0, MONO, fade(HOT, held))
+        say(mut v, mut stage, "zip", typed("80218", ramp(t, 11.9, 0.3)), 430.0, 284.0, 15.0, MONO, fade(MID, held))
+        say(mut v, mut stage, "mail", typed("olivia.powell40", ramp(t, 12.1, 0.5)), 430.0, 322.0, 15.0, MONO, fade(MID, held))
+        say(mut v, mut stage, "mail2", typed("@example.org", ramp(t, 12.6, 0.4)), 430.0, 342.0, 15.0, MONO, fade(MID, held))
+        say(mut v, mut stage, "type", "O-", 636.0, 270.0, 78.0, SERIF, fade(HOT, held * catch_light(t, 12.75)))
+        glow(mut stage, v, 1.0)
+    }
+    let stamp: f32 = 14.95
+    if t >= stamp && t < CROWD + 0.55 {
+        let hit = punch(t, stamp, 480.0, 270.0, 1.9)
+        let out = 1.0 - ramp(t, CROWD + 0.15, 0.35)
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { rotate_deg: -11.0, opacity: hit.opacity * out, ..hit })
+        block(mut v, "frame", 312.0, 196.0, 336.0, 148.0, 8.0, ui.Color { a: 0.0, ..HOT }, HOT, 7.0)
+        center(f, mut v, mut stage, "fake", "FAKE", 480.0, 158.0, 150.0, HOT)
+        glow(mut stage, v, 2.0)
+    }
+    if t >= 18.4 && t < 20.75 {
+        let count = (land(ramp(t, 18.4, 1.35)) * 1000000.0 + 0.5).to_u64()
+        let whole = if count > 999000 { 1000000 } else { count }
+        stage.layer_begin(v, punch(t, 18.4, 480.0, 270.0, 1.12))
+        let size: f32 = 200.0
+        // Hung from its right edge, so the digits stand still while it climbs.
+        let text = grouped(whole)
+        let right = 480.0 + em(f, "1,000,000") * size * 0.5
+        let w = digits_width(f, text) * size
+        say(mut v, mut stage, "count", text, right - w, 128.0, size, SERIF, RED)
+        glow(mut stage, v, 1.6)
+    }
+    if t >= 20.75 {
+        stage.layer_begin(v, punch(t, 20.75, 480.0, 270.0, 1.35))
+        center(f, mut v, mut stage, "time", "0.36 s", 480.0, 92.0, 260.0, HOT)
+        glow(mut stage, v, 1.7)
+    }
+}
+
+/// 20000 as 20,000.
+priv fn grouped(n: u64) -> str {
+    if n < 1000 { return "$n" }
+    let rest = n % 1000
+    let pad = if rest < 10 { "00" } else if rest < 100 { "0" } else { "" }
+    "${grouped(n / 1000)},$pad$rest"
+}
+
+/// The serif's figures share one width; the comma has its own.
+priv fn digits_width(f: Film, text: str) -> f32 {
+    let commas = text.split(",").len() - 1
+    let figures = text.len() - commas
+    let comma = (em(f, "1,000,000") - 7.0 * f.wide[f.wide.len() - 1].em) * 0.5
+    figures.to_f32() * f.wide[f.wide.len() - 1].em + commas.to_f32() * comma
+}
+
+pub struct Racer { name: str, seconds: f32, label: str, told: f32 }
+/// Best runs from bench/README.md: a million rows, one thread each. The vials fill in real time.
+priv const RACERS: [Racer; 5] = [
+    Racer { name: "fake-blood", seconds: 0.36, label: "0.36 s", told: 0.0 },
+    Racer { name: "Rust", seconds: 1.44, label: "1.44 s", told: 0.0 },
+    Racer { name: "Go", seconds: 1.61, label: "1.61 s", told: 0.0 },
+    Racer { name: "Node", seconds: 22.9, label: "22.9 s", told: 28.0 },
+    Racer { name: "Python", seconds: 73.3, label: "73.3 s", told: 99.0 },
+]
+
+priv fn vials(f: Film, t: f32, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let gun = VIALS + 0.35
+    let run = std.num.max(t - gun, 0.0)
+    let p: [f32; 16] = [0.0; 16]
+    p[0] = 3.0
+    p[1] = ramp(t, VIALS, 0.12)
+    for i in 0..5 { p[4 + i] = ui.clamp01(run / RACERS[i].seconds) }
+    p[9] = ramp(t, gun, 0.1)
+    let drip = (t - gun) / 1.05
+    p[10] = if t < gun { 0.0 } else { drip - drip.to_u64().to_f32() }
+    p[11] = 1.0
+    set(mut stage, t, p)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform {})
+    center(f, mut v, mut stage, "rows", "ONE MILLION ROWS", 480.0, 2.0, 58.0, fade(RED, catch_light(t, VIALS + 0.05)))
+    for i in 0..5 {
+        let x = 176.0 + 152.0 * i.to_f32()
+        let ours = i == 0
+        let said: f32 = match i { 1 => 23.6, 2 => 25.4, 3 => 27.3, 4 => 29.3, _ => 0.0 }
+        let lit = ours || (t >= said && t < said + 2.0)
+        center(f, mut v, mut stage, "name$i", RACERS[i].name, x, 432.0, 28.0, if ours { HOT } else if lit { RED } else { MID })
+        let full = run >= RACERS[i].seconds
+        let share = (ui.clamp01(run / RACERS[i].seconds) * 100.0).to_u64()
+        let label = if full || t >= RACERS[i].told && RACERS[i].told > 0.0 { RACERS[i].label.clone() } else if run > 0.0 { "$share%" } else { "" }
+        mono_center(mut v, mut stage, "time$i", label, x, 470.0, 19.0, if ours { HOT } else if lit { RED } else { MID })
+    }
+    glow(mut stage, v, 1.1)
+    mono_center(mut v, mut stage, "terms", "real time / six columns of CSV / one thread each / same 2-core machine", 480.0, 510.0, 11.5, DIM)
+}
+
+/// Where a point on the board lands once the camera has drifted.
+priv fn seen(t: f32, x: f32, y: f32) -> (f32, f32) {
+    let s = between(1.0, 1.07, ease(ramp(t, BOARD, 12.5)))
+    (480.0 + (x - 480.0) * s, 262.0 + (y - 262.0) * s)
+}
+
+pub struct Exhibit { name: str, x: f32, y: f32, turn: f32, pin: f32, a: str, b: str, c: str }
+priv const EXHIBITS: [Exhibit; 5] = [
+    Exhibit { name: "customers", x: 196.0, y: 128.0, turn: -3.2, pin: 92.0, a: "id", b: "email", c: "blood_type" },
+    Exhibit { name: "orders", x: 480.0, y: 212.0, turn: 1.8, pin: 0.0, a: "id", b: "customer_id", c: "placed_on" },
+    Exhibit { name: "order_items", x: 762.0, y: 126.0, turn: -1.4, pin: -92.0, a: "order_id", b: "product_id", c: "quantity" },
+    Exhibit { name: "products", x: 746.0, y: 348.0, turn: 3.0, pin: -92.0, a: "id", b: "sku", c: "price" },
+    Exhibit { name: "reviews", x: 216.0, y: 350.0, turn: 2.4, pin: 92.0, a: "customer_id", b: "product_id", c: "stars" },
+]
+
+/// Pin to pin: child, parent and how far the thread sags.
+priv const THREADS: [(u64, u64, f32); 5] = [(1, 0, 34.0), (2, 1, 30.0), (2, 3, 6.0), (4, 0, 5.0), (4, 3, 44.0)]
+
+priv fn board(f: Film, t: f32, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    // The lamp hunts for a loose end while Postgres does.
+    let hunt = ramp(t, 40.5, 2.3)
+    let sweep = if hunt > 0.0 && hunt < 1.0 { std.f32.sin(hunt * 9.4) * 330.0 } else { 0.0 }
+    let p: [f32; 16] = [0.0; 16]
+    p[0] = 4.0
+    p[1] = ramp(t, BOARD, 0.15) * (if hunt > 0.0 && hunt < 1.0 { 1.25 } else { 1.0 })
+    p[2] = 480.0 + 26.0 * std.f32.sin(t * 0.9) + sweep
+    p[3] = 236.0 + 10.0 * std.f32.cos(t * 0.7)
+    set(mut stage, t, p)
+    for i in 0..5 {
+        let at = BOARD + 0.1 + 0.17 * i.to_f32()
+        if t < at { continue }
+        let e: view Exhibit = EXHIBITS[i]
+        let (x, y) = seen(t, e.x, e.y)
+        let u = land(ramp(t, at, 0.24))
+        let s = between(1.5, seen(t, 481.0, 0.0).0 - 480.0, u) * 1.24
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform {
+            anchor_x: e.x, anchor_y: e.y, tx: x - e.x, ty: y - e.y, sx: s, sy: s, rotate_deg: e.turn * u, opacity: ramp(t, at, 0.07)
+        })
+        block(mut v, "paper$i", e.x - 88.0, e.y - 62.0, 176.0, 124.0, 3.0, PAPER, EDGE, 1.2)
+        say(mut v, mut stage, "name$i", e.name, e.x - 74.0, e.y - 56.0, 28.0, SERIF, RED)
+        let rows = (land(ramp(t, at + 0.15, 1.1)) * 20000.0 + 0.5).to_u64()
+        let k0 = if e.a.ends_with("_id") { HOT } else { MID }
+        let k1 = if e.b.ends_with("_id") { HOT } else { MID }
+        say(mut v, mut stage, "a$i", e.a, e.x - 73.0, e.y - 16.0, 12.5, MONO, k0)
+        say(mut v, mut stage, "b$i", e.b, e.x - 73.0, e.y + 2.0, 12.5, MONO, k1)
+        say(mut v, mut stage, "c$i", e.c, e.x - 73.0, e.y + 20.0, 12.5, MONO, MID)
+        say(mut v, mut stage, "n$i", "${grouped(rows)} rows", e.x - 73.0, e.y + 40.0, 11.0, MONO, DIM)
+        stage.layer_end(v)
+    }
+    // Thread and pins go over the paper, as one layer.
+    if t > 33.9 {
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform {})
+        for i in 0..THREADS.len() {
+            let (from, to, sag) = THREADS[i]
+            let (ax, ay) = seen(t, EXHIBITS[from].x + EXHIBITS[from].pin, EXHIBITS[from].y - 71.0)
+            let (bx, by) = seen(t, EXHIBITS[to].x + EXHIBITS[to].pin, EXHIBITS[to].y - 71.0)
+            let u = ease(ramp(t, 34.0 + 0.16 * i.to_f32(), 0.55))
+            let tremble = std.f32.exp(-std.num.max(t - 34.55 - 0.16 * i.to_f32(), 0.0) * 5.0) * std.f32.sin(t * 46.0) * 9.0
+            let pull: f32 = if hunt > 0.0 && hunt < 1.0 { 3.0 * std.f32.sin(t * 24.0 + i.to_f32()) } else { 0.0 }
+            let pulse: f32 = if t > 36.0 && t < 37.6 && i == 0 { ramp(t, 36.0, 1.3) }
+                else if t > 38.3 && t < 40.2 { ramp(t, 38.35 + 0.17 * i.to_f32(), 0.95) } else { -1.0 }
+            if pulse >= 1.0 { pulse = -1.0 }
+            let x0 = std.num.min(ax, bx) - 110.0
+            let y0 = std.num.min(ay, by) - 110.0
+            let c: [f32; 16] = [0.0; 16]
+            c[0] = ax - x0
+            c[1] = ay - y0
+            c[2] = (ax + bx) * 0.5 - x0 + pull
+            c[3] = (ay + by) * 0.5 - y0 + sag * 1.6 + tremble
+            c[4] = bx - x0
+            c[5] = by - y0
+            c[6] = u
+            c[7] = 1.7
+            c[8] = pulse
+            stage.shader(ui.Rect.new(x0, y0, (ax - bx).abs() + 220.0, (ay - by).abs() + 290.0),
+                bloodshot.gpu.ShaderKind.custom(bloodshot.gpu.CUSTOM_SHADER_CORD, c), t, 1.0)
+        }
+        for i in 0..5 {
+            let (x, y) = seen(t, EXHIBITS[i].x + EXHIBITS[i].pin, EXHIBITS[i].y - 71.0)
+            block(mut v, "pin$i", x - 6.0, y - 6.0, 12.0, 12.0, 6.0, RED, HOT, 1.4)
+        }
+        stage.layer_end(v)
+    }
+    let line = if t < 35.6 { "" } else if t < 38.1 { "Every order has a customer." } else if t < 40.4 { "Every thread leads somewhere." }
+        else if t < 42.9 { "Postgres looked for a loose end." } else { "It didn't find one." }
+    if !line.is_empty() {
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform {})
+        center(f, mut v, mut stage, "line", line, 480.0, 456.0, 40.0, HOT)
+        glow(mut stage, v, 0.9)
+    }
+    let verdict: f32 = 43.45
+    if t >= verdict {
+        let hit = punch(t, verdict, 480.0, 240.0, 1.8)
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { rotate_deg: -5.0, ..hit })
+        let half = em(f, "0 VIOLATIONS") * 49.0 + 26.0
+        block(mut v, "frame", 480.0 - half, 170.0, half * 2.0, 124.0, 8.0, ui.Color { a: 0.90, ..PAPER }, HOT, 6.0)
+        center(f, mut v, mut stage, "none", "0 VIOLATIONS", 480.0, 160.0, 98.0, HOT)
+        glow(mut stage, v, 1.6)
+    }
+}
+
+priv fn same(f: Film, t: f32, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let close = ease(ramp(t, 46.75, 0.55))
+    let hot = std.f32.exp(-std.num.max(t - 47.35, 0.0) * 3.0) * (if t >= 47.35 { 1.0 } else { 0.0 })
+    smoke(mut stage, t, 0.55 + 1.6 * hot, 480.0, 240.0, 380.0)
+    let left = between(290.0, 480.0, close)
+    let right = between(670.0, 480.0, close)
+    let h = 356.0 + 10.0 * (t - MATCH)
+    prints(mut stage, t, left, 236.0, h, ramp(t, 45.1, 0.6), 0.75 + hot, RED)
+    prints(mut stage, t, right, 236.0, h, ramp(t, 45.9, 0.6), 0.75 + hot, RED)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform {})
+    let apart = 1.0 - ramp(t, 46.75, 0.25)
+    mono_center(mut v, mut stage, "one", "--seed 344", left, 446.0, 22.0, fade(RED, catch_light(t, 45.2) * apart))
+    mono_center(mut v, mut stage, "two", "--seed 344", right, 446.0, 22.0, fade(RED, catch_light(t, 46.0) * apart))
+    glow(mut stage, v, 1.0)
+    if t >= 47.4 {
+        let hit = punch(t, 47.4, 480.0, 250.0, 1.7)
+        stage.layer_begin(v, hit)
+        center(f, mut v, mut stage, "match", "MATCH", 480.0, 96.0, 214.0, HOT)
+        glow(mut stage, v, 2.0)
+    }
+}
+
+priv fn whose(f: Film, t: f32, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let hit = NOBODY + 0.12
+    let falls = NOBODY - 0.36
+    let u = ramp(t, falls, hit - falls)
+    let hang = 196.0 + 3.0 * std.f32.sin(t * 3.1)
+    let y = between(hang, CONTACT - 6.0, u * u)
+    let size = 30.0 * ease(ramp(t, WHOSE, 1.6)) * (1.0 + 0.02 * std.f32.sin(t * 6.4))
+    pool(mut stage, t, y, if t >= hit { 0.0 } else { size }, 0.25 + 0.6 * u, t - hit, t - hit - 0.4, ramp(t, WHOSE + 0.1, 0.9) * (1.0 - ramp(t, TITLE - 0.22, 0.06)))
+    if t < falls + 0.1 {
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: 1.0 - ramp(t, falls, 0.1) })
+        center(f, mut v, mut stage, "ask", "WHOSE BLOOD IS IT?", 480.0, 28.0, 74.0, fade(RED, ramp(t, 49.75, 0.35)))
+        glow(mut stage, v, 1.2)
+    }
+    if t < TITLE - 0.2 { mirrored(f, t, NOBODY + 0.3, mut stage, mut v, "NOBODY'S.", 176.0, std.f32.exp(-(t - hit) * 1.2)) }
+}
+
+/// Where the drips leave BLOOD, from the word's middle in ems, with their length, width and start.
+priv const DRIPS: [(f32, f32, f32, f32); 12] = [
+    (-1.36, 34.0, 5.0, 1.0), (-1.21, 78.0, 7.0, 0.1), (-1.08, 24.0, 4.0, 1.6), (-0.84, 46.0, 5.5, 0.5), (-0.62, 26.0, 4.5, 1.3),
+    (-0.14, 90.0, 7.5, 0.2), (-0.03, 36.0, 4.5, 1.1), (0.52, 56.0, 6.0, 0.6), (0.63, 22.0, 4.0, 1.8), (1.02, 40.0, 5.0, 0.9),
+    (1.18, 84.0, 7.0, 0.3), (1.32, 28.0, 4.5, 1.4),
+]
+
+priv fn title(f: Film, t: f32, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+    let second: f32 = 54.22
+    let a = std.f32.exp(-(t - TITLE) * 4.0)
+    let b = if t >= second { std.f32.exp(-(t - second) * 2.4) } else { 0.0 }
+    let end = 1.0 - ramp(t, END - 0.7, 0.6)
+    smoke(mut stage, t, (0.75 + 1.3 * a + 2.4 * b) * end, 480.0, 230.0, 470.0)
+    let size: f32 = 204.0
+    let drift = 1.0 + 0.006 * (t - TITLE)
+    let one = punch(t, TITLE + 0.05, 480.0, 130.0, 1.6)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { sx: one.sx * drift, sy: one.sy * drift, anchor_y: 230.0, ty: -34.0, opacity: one.opacity * end, ..one })
+    center(f, mut v, mut stage, "fake", "FAKE", 480.0, 0.0, size, HOT)
+    glow(mut stage, v, 1.5)
+    if t >= second {
+        let two = punch(t, second, 480.0, 230.0, 1.6)
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { sx: two.sx * drift, sy: two.sy * drift, opacity: two.opacity * end, ..two })
+        let top: f32 = 139.0
+        center(f, mut v, mut stage, "blood", "BLOOD", 480.0, top, size, RED)
+        let base = top + size * 1.01
+        for i in 0..DRIPS.len() {
+            let (at, long, wide, wait) = DRIPS[i]
+            let u = ramp(t, second + 0.25 + wait, 3.6)
+            let len = 0.92 * long * (1.0 - (1.0 - u) * (1.0 - u))
+            if len < 1.0 { continue }
+            let x = 480.0 + at * size
+            block(mut v, "run$i", x - wide * 0.5, base - 8.0, wide, len + 8.0, wide * 0.5, RED, RED, 0.0)
+            let bead = wide * between(1.0, 1.75, ui.clamp01(len / 20.0))
+            block(mut v, "bead$i", x - bead * 0.5, base + len - bead * 0.62, bead, bead * 1.2, bead * 0.5, RED, RED, 0.0)
+        }
+        glow(mut stage, v, 1.7)
+    }
+    if t >= 55.7 {
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: ramp(t, 55.7, 0.3) * end })
+        center(f, mut v, mut stage, "tag", "Realistic fake data, written in Blood.", 480.0, 438.0, 38.0, HOT)
+        mono_center(mut v, mut stage, "harm", if t >= 59.35 { "No one was harmed." } else { "" }, 480.0, 498.0, 19.0, HOT)
+        glow(mut stage, v, 0.9)
+    }
+}
+
+impl bloodshot.Painter for Film {
+    fn draw(f: Film, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let t = bloodshot.secs(sample.t_ns)
+        v.stack("root", ui.Box { style: v.style(ui.Style {}), w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            if t < EVERYWHERE { opening(f, t, mut stage, mut v) }
+            else if t < SAMPLE { everywhere(f, t, mut stage, mut v) }
+            else if t < SUSPECT { sample_scene(t, mut stage, mut v) }
+            else if t < VIALS { crowd(f, t, mut stage, mut v) }
+            else if t < BOARD { vials(f, t, mut stage, mut v) }
+            else if t < MATCH { board(f, t, mut stage, mut v) }
+            else if t < WHOSE { same(f, t, mut stage, mut v) }
+            else if t < TITLE { whose(f, t, mut stage, mut v) }
+            else { title(f, t, mut stage, mut v) }
+        }
+    }
+}
+
+priv fn ns(s: f32) -> u64 { (s.to_f64() * 1.0e9 + 0.5).to_u64() }
+
+/// Low strings of synth, a heartbeat, and room for the voice.
+priv fn soundtrack() -> audio.Buffer needs { std.sys.Fs } fails { bloodshot.Error } {
+    let score = audio.Score.new(audio.Groove.straight(120.0), audio.Key.d_minor(), ns(END))
+    let kit = audio.Rack.braun_kit()
+    let bass = audio.Rack.warm_analog_sub()
+    let glass = audio.Rack.glass_fm_pluck()
+    score.pluck(glass, 1, 2, "1.......5.......", "4.......3.......", 4)
+    score.drums(kit, .Kick, 3, 3, "x...x...x...x...", "9...9...9...9...")
+    score.drums(kit, .ClosedHat, 3, 3, "..x...x...x...x.", "..5...5...5...5.")
+    // A pulse under the suspect: two close beats, then a wait.
+    score.drums(kit, .Kick, 4, 8, "x.x.....x.x.....", "7.4.....7.4.....")
+    score.bass(bass, 4, 8, "1.......1.......", "6.......6.......", 2, 20.0)
+    score.pluck(glass, 9, 11, "1.3.5.3.6.5.3.5.", "4.4.4.4.5.4.4.5.", 4)
+    score.drums(kit, .Kick, 9, 11, "x.......x.......", "7.......7.......")
+    score.drums(kit, .Kick, 13, 21, "x...x...x...x...", "8...7...8...7...")
+    score.drums(kit, .ClosedHat, 13, 21, "..x...x...x...x.", "..4...4...4...5.")
+    score.drums(kit, .Clap, 17, 21, "....x.......x...", "....5.......5...")
+    score.bass(bass, 13, 21, "1..1..1.1..1..3.", "7..5..6.7..5..6.", 2, 20.0)
+    score.pluck(glass, 17, 21, "1...3...5...3...", "4...4...5...4...", 4)
+    score.drums(kit, .Kick, 23, 24, "x.x.....x.x.....", "7.4.....7.4.....")
+    score.bass(bass, 28, 30, "1.......1.......", "6.......5.......", 2, 20.0)
+    score.pluck(glass, 28, 30, "1...3...5...3...", "4...3...4...3...", 4)
+    for (at, vel) in [(0.95f32, 0.9f32), (4.0, 0.6), (14.95, 1.0), (18.4, 0.7), (20.75, 1.0), (43.45, 1.0), (47.4, 0.9), (51.62, 0.8), (53.55, 1.0), (54.22, 1.2)] {
+        score.boom(audio.BoomSpec { at_ns: ns(at), midi: 26.0, vel })
+    }
+    let music = score.bounce_raw(audio.KitBank.empty())
+    let track = audio.sfx.Track.new(ns(END), 48000u32)
+    track.mix_buffer(music, 0, -9.0)
+    track.add_anticipation_riser(18.4, 2.2, -27.0)
+    track.add_anticipation_riser(47.35, 0.6, -27.0)
+    track.add_anticipation_riser(53.5, 0.5, -30.0)
+    // Water: the first drop, Python's drip once a turn, and the last drop.
+    for at in [0.95f64, 51.62] {
+        track.add_harmonic_tick(at, 440.0, 0.0, -17.0)
+        track.add_harmonic_tick(at + 0.07, 660.0, 0.1, -23.0)
+    }
+    for i in 0..9 {
+        let at = 23.35 + 1.05 * (i + 1).to_f64()
+        if at < 32.4 { track.add_harmonic_tick(at, 1174.66, 0.55, if at > 30.9 { -20.0 } else { -29.0 }) }
+    }
+    // Keys while her card is typed, and a stamp when it is rejected.
+    for (from, count, gap) in [(9.25f32, 6u64, 0.07f32), (9.8, 6, 0.07), (10.8, 16, 0.069), (11.9, 5, 0.06), (12.1, 15, 0.033), (12.6, 12, 0.033)] {
+        for i in 0..count { track.key_tick(ns(from + gap * i.to_f32()), 0.15, 0.10) }
+    }
+    for at in [14.95f32, 43.45, 47.4] { track.stamp_thunk(ns(at), 0.0, 0.55) }
+    for i in 0..12 { track.key_tick(ns(EVERYWHERE + 2.5 / 12.0 * i.to_f32()), 0.0, 0.16) }
+    for i in 0..5 { track.stamp_thunk(ns(BOARD + 0.12 + 0.17 * i.to_f32()), -0.3 + 0.15 * i.to_f32(), 0.16) }
+    // The vials ring as they fill.
+    track.add_harmonic_tick(23.35 + 0.36, 880.0, -0.5, -18.0)
+    track.add_harmonic_tick(23.35 + 1.44, 587.33, -0.2, -24.0)
+    track.add_harmonic_tick(23.35 + 1.61, 523.25, 0.0, -25.0)
+    for i in 0..5 { track.add_harmonic_tick(34.5 + 0.16 * i.to_f64(), 440.0 + 73.0 * i.to_f64(), -0.4 + 0.2 * i.to_f32(), -25.0) }
+    for c in CUES {
+        track.mix_buffer(bloodshot.read_wav("assets/fakeblood/${c.file}.wav")?, ns(c.at), 1.5)
+    }
+    track.master_clean(-15.0, -1.4)
+}
+
+pub fn fake_blood_scene() -> bloodshot.Scene<Film> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
+    // Each face is registered twice: once to be measured, once to be drawn.
+    let fonts: Vec<bloodshot.FontSpec> = []
+    for (slot, file) in [
+        (SERIF, "/usr/share/fonts/truetype/noto/NotoSerifDisplay-ExtraCondensedBold.ttf"),
+        (MONO, "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf"),
+    ] {
+        let _ = bloodshot.register_font_file(file, slot)
+        fonts.push(bloodshot.FontSpec { slot, spec: file.clone() })
+    }
+    let wide: Vec<Wide> = [Wide { text: s.clone(), em: bloodshot.exact_advance(s, 100.0, SERIF) * 0.01 } for s in SIGNS]
+    wide.push(Wide { text: "0", em: bloodshot.exact_advance("0", 100.0, SERIF) * 0.01 })
+    let seq = bloodshot.Seq.new()
+    for (at, name) in [(0.0f32, "Drop"), (EVERYWHERE, "Everywhere"), (SAMPLE, "Sample"), (SUSPECT, "Suspect"), (CROWD, "Crowd"), (VIALS, "Vials"), (BOARD, "Board"), (MATCH, "Match"), (WHOSE, "Whose"), (TITLE, "Title")] {
+        seq.seek(ns(at))
+        let _ = seq.beat(name)
+    }
+    seq.seek(ns(END))
+    let path = "target/fake_blood_film.wav"
+    bloodshot.write_wav_i16(path, soundtrack()?)?
+    bloodshot.Scene<Film> {
+        title: "Fake Blood", duration_ns: ns(END), tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec { shutter_samples: bloodshot.SubSamples(1u8), ..bloodshot.CanvasSpec.hd1080p60() }
+        rig: Film { wide }
+        cuts: [ns(EVERYWHERE), ns(SAMPLE), ns(SUSPECT), ns(CROWD), ns(VIALS), ns(BOARD), ns(MATCH), ns(WHOSE), ns(TITLE)]
+        fonts, auto_glide: true, audio: [bloodshot.AudioClip.single(path)]
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        try { bloodshot.run_cli(fake_blood_scene()?) } catch {
+            e => { std.sys.Stdio.eprintln("Fake Blood: ${e.detail}"); 1u8 }
+        }
+    }
+}

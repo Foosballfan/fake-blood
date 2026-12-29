@@ -1,0 +1,77 @@
+/// Calendar arithmetic on days since 1970-01-01 (Howard Hinnant's civil algorithms).
+namespace fake_blood
+
+@inline
+priv fn civil(days: i64) -> (i64, u64, u64) {
+    let z = days + 719468
+    let era = (if z >= 0 { z } else { z - 146096 }) / 146097
+    let doe = (z - era * 146097).to_u64()
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    (yoe.to_i64() + era * 400 + (if m <= 2 { 1 } else { 0 }), m, d)
+}
+
+priv fn days_from(y0: i64, m: u64, d: u64) -> i64 {
+    let y = if m <= 2 { y0 - 1 } else { y0 }
+    let era = (if y >= 0 { y } else { y - 399 }) / 400
+    let yoe = (y - era * 400).to_u64()
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe.to_i64() - 719468
+}
+
+@inline
+priv fn push_two(mut out: std.bytes.Bytes, n: u64) {
+    out.push_u16_le((0x3030 + n / 10 % 10 + ((n % 10) << 8)).to_u16())
+}
+
+priv fn push_date(mut out: std.bytes.Bytes, days: i64) {
+    let (y, m, d) = civil(days)
+    let year = if y < 0 { 0u64 } else { y.to_u64() }
+    push_two(mut out, year / 100)
+    push_two(mut out, year % 100)
+    out.push_byte('-')
+    push_two(mut out, m)
+    out.push_byte('-')
+    push_two(mut out, d)
+}
+
+priv fn push_clock(mut out: std.bytes.Bytes, secs: u64) {
+    push_two(mut out, secs / 3600)
+    out.push_byte(':')
+    push_two(mut out, secs / 60 % 60)
+    out.push_byte(':')
+    push_two(mut out, secs % 60)
+}
+
+/// `days` since 1970-01-01 as `YYYY-MM-DD`.
+pub fn date_text(days: i64) -> str {
+    let out = std.bytes.Bytes.new()
+    push_date(mut out, days)
+    out.into_str_lossy()
+}
+
+/// Days since 1970-01-01, or `.None` unless `s` is a real date written `YYYY-MM-DD`.
+pub fn parse_date(s: str) -> Option<i64> {
+    let b: [u8] = s
+    if b.len() != 10 { return .None }
+    let n: [u64; 3] = [0, 0, 0]
+    let part: u64 = 0
+    for i in 0..10 {
+        let c = b[i]
+        if i == 4 || i == 7 {
+            if c != '-' { return .None }
+            part += 1
+        } else {
+            if c < '0' || c > '9' { return .None }
+            n[part] = n[part] * 10 + (c - '0').to_u64()
+        }
+    }
+    if n[1] < 1 || n[1] > 12 || n[2] < 1 || n[2] > 31 { return .None }
+    let days = days_from(n[0].to_i64(), n[1], n[2])
+    // The 31st of a short month comes back as a different day.
+    if date_text(days) == s { .Some(days) } else { .None }
+}

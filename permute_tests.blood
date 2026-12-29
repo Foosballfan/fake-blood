@@ -1,0 +1,35 @@
+namespace fake_blood
+
+// SPEC 2.5: unique integers come from a permutation, not a set.
+
+priv fn assert_bijection(n: u64, key: u64) {
+    let seen = Vec.filled<bool>(n, false)
+    for i in 0..n {
+        let p = permute(i, n, key)
+        assert p < n
+        assert !seen[p]
+        seen[p] = true
+    }
+}
+
+test "permute hits every value once, for every small size" {
+    for n in 1..130 { assert_bijection(n, 7) }
+}
+
+test "permute is a bijection at awkward sizes" (seed: u64) {
+    assert_bijection(1000, seed)
+    assert_bijection(4096, seed)
+    assert_bijection(4097, seed)
+}
+
+test "permute depends on the key" {
+    let same: u64 = 0
+    for i in 0..1000 { if permute(i, 1000, 1) == permute(i, 1000, 2) { same += 1 } }
+    assert same < 20
+}
+
+test "pick stays in range at the extremes" {
+    assert pick(0, 10) == 0
+    assert pick(std.u64.MAX, 10) == 9
+    assert pick(std.u64.MAX, 1) == 0
+}

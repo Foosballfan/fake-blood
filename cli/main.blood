@@ -1,0 +1,214 @@
+/// The command line.
+namespace fake_blood_cli
+
+priv const HELP: str = """
+fake-blood ${fake_blood.VERSION}: fake data, fast. Written in Blood.
+
+  fake-blood PROVIDER [-n N]            one value per line
+  fake-blood gen 'COLUMN, ...' [-n N]   a table
+  fake-blood seed SCHEMA.sql [-n N]     fill every table a schema creates
+  fake-blood list                       every provider, with an example
+
+A column is name:provider(arguments)?rate!
+  id:seq  email!  age:int(18,90)  phone?0.2  plan:enum(free=8|pro=2)
+
+  -n, --rows N        rows to make; with seed, also --rows TABLE=N
+  -s, --seed N        same seed, same data (default: random)
+  -l, --locale L      en_US en_GB de_DE fr_FR es_ES ja_JP
+  -f, --format F      csv tsv json jsonl sql
+  -t, --table NAME    table name for sql
+  -d, --dialect D     postgres mysql sqlite
+      --start N       first row number
+      --now DATE      the date recent dates count back from (default: 2026-01-01)
+  -h, --help          -V, --version
+"""
+
+priv fn refuse(message: str) -> fake_blood.SpecError { fake_blood.SpecError { message: message.clone() } }
+
+priv struct Request {
+    words: Vec<str> = []
+    rows: Option<u64> = .None
+    counts: Vec<(str, u64)> = []
+    seed: Option<u64> = .None
+    options: fake_blood.Options = fake_blood.Options {}
+    table: str = "fake"
+    format_given: bool = false
+}
+
+priv fn part_of(s: str, from: u64, to: u64) -> str {
+    let part: view str = s[from..to]
+    part.to_owned()
+}
+
+priv fn count(option: str, s: str) -> u64 fails { fake_blood.SpecError } {
+    std.num.parse_u64(s) catch { _ => fail refuse("$option needs a whole number, not $s") }
+}
+
+priv fn set_option(mut r: Request, option: str, value: str) fails { fake_blood.SpecError } {
+    match option {
+        "-n" | "--rows" => {
+            let halves = value.split("=")
+            if halves.len() == 2 { r.counts.push((halves[0].clone(), count(option, halves[1])?)) }
+            else { r.rows = .Some(count(option, value)?) }
+        }
+        "-s" | "--seed" => r.seed = .Some(count(option, value)?),
+        "-l" | "--locale" => r.options.locale = match value.replace("-", "_") {
+            "en_US" | "en_us" | "en" => .EnUs,
+            "en_GB" | "en_gb" => .EnGb,
+            "de_DE" | "de_de" | "de" => .DeDe,
+            "fr_FR" | "fr_fr" | "fr" => .FrFr,
+            "es_ES" | "es_es" | "es" => .EsEs,
+            "ja_JP" | "ja_jp" | "ja" => .JaJp,
+            _ => fail refuse("unknown locale $value; use en_US, en_GB, de_DE, fr_FR, es_ES or ja_JP"),
+        },
+        "-f" | "--format" => {
+            r.format_given = true
+            r.options.format = match value {
+                "csv" => .Csv,
+                "tsv" => .Tsv,
+                "json" => .Json,
+                "jsonl" | "ndjson" => .Jsonl,
+                "sql" => .Sql,
+                _ => fail refuse("unknown format $value; use csv, tsv, json, jsonl or sql"),
+            }
+        }
+        "-t" | "--table" => r.table = value.clone(),
+        "-d" | "--dialect" => r.options.dialect = match value {
+            "postgres" | "postgresql" => .Postgres,
+            "mysql" | "mariadb" => .Mysql,
+            "sqlite" => .Sqlite,
+            _ => fail refuse("unknown dialect $value; use postgres, mysql or sqlite"),
+        },
+        "--start" => r.options.start = count(option, value)?,
+        "--now" => r.options.now = fake_blood.parse_date(value) ?? fail refuse("$value is not a date; write YYYY-MM-DD"),
+        _ => fail refuse("unknown option $option; see fake-blood --help"),
+    }
+}
+
+priv fn read_request(args: Vec<str>) -> Request fails { fake_blood.SpecError } {
+    let r = Request {}
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if !a.starts_with("-") || a == "-" {
+            r.words.push(move a)
+            continue
+        }
+        let eq = if a.starts_with("--") { a.find("=") ?? 0 } else { 0 }
+        if eq > 0 {
+            set_option(mut r, part_of(a, 0, eq), part_of(a, eq + 1, a.len()))?
+            continue
+        }
+        if i >= args.len() { fail refuse("$a needs a value") }
+        set_option(mut r, a, args[i])?
+        i += 1
+    }
+    r
+}
+
+/// Reads the schema, or standard input when it is `-`.
+priv fn read_schema(path: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { fake_blood.SpecError } {
+    if path == "-" { return std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()? catch { _ => fail refuse("could not read the schema from standard input") } }
+    std.sys.Fs.read_text(path) catch { _ => fail refuse("could not read $path") }
+}
+
+priv fn list_text() -> str fails { fake_blood.SpecError } {
+    let out = ""
+    for p in fake_blood.PROVIDERS {
+        if p.kind is .Ref | .Null { continue }
+        let usage = fake_blood.example_spec(p)
+        let plan = fake_blood.plan_columns("t", usage, 1, fake_blood.Options { seed: 4 })?
+        out.push(usage)
+        for _ in usage.len()..32 { out.push(" ") }
+        out.push(fake_blood.cell_text(plan, 0, 0, 0))
+        out.push("\n")
+    }
+    out
+}
+
+priv fn make_plan(r: Request) -> fake_blood.Plan needs { std.sys.Fs, std.sys.Stdio } fails { fake_blood.SpecError } {
+    let command = r.words[0].clone()
+    if command == "seed" {
+        if r.words.len() != 2 { fail refuse("seed needs one schema file, as in fake-blood seed schema.sql") }
+        if r.format_given && r.options.format != .Sql { fail refuse("seed only writes sql") }
+        return fake_blood.plan_schema(read_schema(r.words[1])?, r.rows ?? 100, r.counts, r.options)?
+    }
+    if !r.counts.is_empty() { fail refuse("--rows TABLE=N only works with seed") }
+    if command == "gen" {
+        if r.words.len() != 2 { fail refuse("gen needs one quoted column list, as in fake-blood gen 'id:seq, name, email'") }
+        return fake_blood.plan_columns(r.table, r.words[1], r.rows ?? 10, r.options)?
+    }
+    if r.words.len() > 1 { fail refuse("unexpected ${r.words[1]}; to make several columns use fake-blood gen") }
+    fake_blood.plan_columns(r.table, command, r.rows ?? 1, r.options)?
+}
+
+priv fn write_plan(p: fake_blood.Plan) needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let failure: Option<std.sys.IoError> = .None
+    let _ = emit_plan(p) { part =>
+        try {
+            std.sys.Stdio.write_out(part)?
+            true
+        } catch { e => {
+            failure = .Some(e)
+            false
+        } }
+    }
+    match move failure {
+        .Some(e) => fail e,
+        .None => {}
+    }
+}
+
+/// Runs the program on `args` and answers its exit status.
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Random, std.tasks.Tasks } {
+    try {
+        for a in args {
+            if a == "-h" || a == "--help" {
+                std.sys.Stdio.write_out(HELP)?
+                return 0
+            }
+            if a == "-V" || a == "--version" {
+                std.sys.Stdio.write_out("fake-blood ${fake_blood.VERSION}\n")?
+                return 0
+            }
+        }
+        let r = read_request(args)?
+        if r.words.is_empty() {
+            std.sys.Stdio.eprintln(HELP)
+            return 2
+        }
+        if r.words[0] == "list" {
+            std.sys.Stdio.write_out(list_text()?)?
+            return 0
+        }
+        r.options.seed = match r.seed {
+            .Some(s) => s,
+            .None => std.bytes.load_u64_le(std.sys.Random.bytes(8)?, 0),
+        }
+        let p = make_plan(r)?
+        for w in p.warnings { std.sys.Stdio.eprintln("fake-blood: note: $w") }
+        // A provider on its own prints bare values, one per line.
+        if r.words[0] != "gen" && r.words[0] != "seed" && !r.format_given { p.options.format = .Bare }
+        write_plan(p)?
+        0
+    } catch {
+        fake_blood.SpecError { message } => {
+            std.sys.Stdio.eprintln("fake-blood: $message")
+            2
+        }
+        std.sys.IoError { kind, .. } => {
+            if kind is .BrokenPipe { return 0 }
+            std.sys.Stdio.eprintln("fake-blood: could not write the output")
+            1
+        }
+        std.os.Errno { .. } => {
+            std.sys.Stdio.eprintln("fake-blood: the system gave no random seed; pass one with --seed")
+            1
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Random } {
+    provide { std.tasks.PoolTasks } { run(std.os.args()) }
+}

@@ -1,0 +1,91 @@
+/// Just enough SQL lexing to read `CREATE TABLE` scripts from Postgres, MySQL and SQLite.
+namespace fake_blood
+
+@derive(Copy, Eq)
+priv enum TokenKind { Word, Quoted, Text, Number, Mark }
+
+priv struct Token {
+    kind: TokenKind
+    /// Words are lower case. Quoted names and text have lost their quotes.
+    text: str
+}
+
+@inline
+priv fn is_word_byte(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$' || c >= 128
+}
+
+priv fn lower(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    push_lower(mut out, s)
+    out.into_str_lossy()
+}
+
+/// Reads up to `close`, which doubled stands for itself. Answers the text and where it ended.
+priv fn read_quoted(b: [u8], from: u64, close: u8) -> (str, u64) fails { SpecError } {
+    let out = std.bytes.Bytes.new()
+    let i = from
+    while i < b.len() {
+        if b[i] == close {
+            if close != ']' && i + 1 < b.len() && b[i + 1] == close {
+                out.push_byte(close)
+                i += 2
+                continue
+            }
+            return (out.into_str_lossy(), i + 1)
+        }
+        out.push_byte(b[i])
+        i += 1
+    }
+    fail refuse("the schema has a quote that never closes")
+}
+
+/// `ARRAY[` opens a list; any other `[` opens a SQL Server or SQLite name.
+priv fn after_array(tokens: Vec<Token>) -> bool { !tokens.is_empty() && tokens[tokens.len() - 1].text == "array" }
+
+priv fn sql_tokens(sql: str) -> Vec<Token> fails { SpecError } {
+    let b: [u8] = sql
+    let n = b.len()
+    let out: Vec<Token> = []
+    let i: u64 = 0
+    while i < n {
+        let c = b[i]
+        let next: u8 = if i + 1 < n { b[i + 1] } else { 0 }
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' { i += 1 }
+        else if (c == '-' && next == '-') || c == '#' {
+            while i < n && b[i] != '\n' { i += 1 }
+        }
+        else if c == '/' && next == '*' {
+            i += 2
+            while i + 1 < n && !(b[i] == '*' && b[i + 1] == '/') { i += 1 }
+            i += 2
+        }
+        else if c == '\'' {
+            let (text, end) = read_quoted(b, i + 1, '\'')?
+            out.push(Token { kind: .Text, text })
+            i = end
+        }
+        else if c == '"' || c == '`' || (c == '[' && next != ']' && !after_array(out)) {
+            let (text, end) = read_quoted(b, i + 1, if c == '[' { ']' } else { c })?
+            out.push(Token { kind: .Quoted, text })
+            i = end
+        }
+        else if c >= '0' && c <= '9' {
+            let from = i
+            while i < n && ((b[i] >= '0' && b[i] <= '9') || b[i] == '.') { i += 1 }
+            out.push(Token { kind: .Number, text: part_of(sql, from, i) })
+        }
+        else if is_word_byte(c) {
+            let from = i
+            while i < n && is_word_byte(b[i]) { i += 1 }
+            out.push(Token { kind: .Word, text: lower(part_of(sql, from, i)) })
+        }
+        else {
+            let two = (c == '<' || c == '>' || c == '!') && (next == '=' || next == '>')
+            let end = if two { i + 2 } else { i + 1 }
+            out.push(Token { kind: .Mark, text: part_of(sql, i, end) })
+            i = end
+        }
+    }
+    out
+}

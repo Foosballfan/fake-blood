@@ -1,0 +1,353 @@
+/// Turns parsed `CREATE TABLE`s into a plan: a provider for every column, parents first.
+namespace fake_blood
+
+priv const GIANT: i64 = 2000000000
+
+priv fn ends_in(name: str, ends: [str]) -> bool {
+    for e in ends { if name == e || name.ends_with("_$e") { return true } }
+    false
+}
+
+priv fn provider_column(name: str, provider: str, now: i64) -> Column {
+    let .Some(p) = find_provider(provider) else { return Column { name: name.clone(), kind: .Null } }
+    column_of(name, p, now)
+}
+
+/// The provider a text column's name suggests, or `""`.
+priv fn guess_text(n: str) -> str {
+    if n.contains("email") { return "email" }
+    if ends_in(n, ["username", "user_name", "login", "handle", "nickname"]) { return "username" }
+    if ends_in(n, ["first_name", "firstname", "given_name", "forename"]) { return "first_name" }
+    if ends_in(n, ["last_name", "lastname", "surname", "family_name"]) { return "last_name" }
+    if ends_in(n, ["phone", "mobile", "telephone", "phone_number", "fax"]) { return "phone" }
+    if ends_in(n, ["company", "company_name", "employer", "organization", "organisation", "vendor", "supplier"]) { return "company" }
+    if ends_in(n, ["product", "product_name", "item_name"]) { return "product" }
+    if ends_in(n, ["street", "address_line1", "address_line_1", "line1", "address1", "street_address"]) { return "street" }
+    if ends_in(n, ["address"]) { return if n.contains("ip") { "ipv4" } else if n.contains("mac") { "mac" } else { "address" } }
+    if ends_in(n, ["city", "town"]) { return "city" }
+    if ends_in(n, ["state_code"]) { return "state_code" }
+    if ends_in(n, ["state", "province", "region"]) { return "state" }
+    if ends_in(n, ["zip", "zipcode", "zip_code", "postcode", "postal_code"]) { return "zip" }
+    if ends_in(n, ["country_code"]) { return "country_code" }
+    if ends_in(n, ["country"]) { return "country" }
+    if ends_in(n, ["currency", "currency_code"]) { return "currency" }
+    if ends_in(n, ["job", "job_title", "occupation", "position"]) { return "job" }
+    if ends_in(n, ["department", "dept"]) { return "department" }
+    if ends_in(n, ["category"]) { return "category" }
+    if ends_in(n, ["gender", "sex"]) { return "gender" }
+    if ends_in(n, ["blood_type", "blood_group"]) { return "blood_type" }
+    if ends_in(n, ["ssn"]) { return "ssn" }
+    if ends_in(n, ["iban"]) { return "iban" }
+    if ends_in(n, ["card_number", "credit_card"]) { return "card" }
+    if ends_in(n, ["url", "website", "link", "homepage"]) { return "url" }
+    if ends_in(n, ["domain", "hostname"]) { return "domain" }
+    if ends_in(n, ["slug"]) { return "slug" }
+    if ends_in(n, ["ip", "ip_addr"]) { return "ipv4" }
+    if ends_in(n, ["user_agent"]) { return "user_agent" }
+    if ends_in(n, ["timezone", "time_zone", "tz"]) { return "timezone" }
+    if ends_in(n, ["color", "colour"]) { return "color" }
+    if ends_in(n, ["filename", "file_name", "file"]) { return "filename" }
+    if ends_in(n, ["mime", "mime_type", "content_type"]) { return "mime" }
+    if ends_in(n, ["version"]) { return "semver" }
+    if ends_in(n, ["uuid", "guid"]) { return "uuid" }
+    if ends_in(n, ["password", "hash", "digest", "checksum", "token", "secret", "password_hash"]) { return "hex" }
+    if ends_in(n, ["sku", "code", "reference", "ref", "serial", "serial_number"]) { return "code" }
+    if ends_in(n, ["title", "subject", "headline", "tagline", "slogan"]) { return "catch_phrase" }
+    if ends_in(n, ["description", "summary", "comment", "note", "notes", "message", "caption"]) { return "sentence" }
+    if ends_in(n, ["body", "content", "bio", "text", "about"]) { return "paragraph" }
+    ""
+}
+
+/// A bare `name` means whatever the table holds.
+priv fn guess_name(table: str) -> str {
+    for w in ["user", "customer", "person", "people", "employee", "author", "contact", "member", "patient", "student", "donor", "staff"] {
+        if table.contains(w) { return "name" }
+    }
+    for w in ["company", "companies", "organi", "vendor", "supplier", "client", "team", "tenant"] { if table.contains(w) { return "company" } }
+    for w in ["product", "item"] { if table.contains(w) { return "product" } }
+    if table.contains("countr") { return "country" }
+    if table.contains("cit") { return "city" }
+    if table.contains("department") { return "department" }
+    if table.contains("categor") { return "category" }
+    "words"
+}
+
+/// Narrows a numeric column to the bounds its CHECK gives. Bounds keep the column's own places.
+priv fn narrow(mut c: Column, s: SqlColumn, places: u64) fails { SpecError } {
+    let lo = c.lo
+    let hi = c.lo + c.span.to_i64() - 1
+    let width = std.num.max(hi - lo, 1)
+    if s.low is .Some(v) {
+        lo = scaled(v, places)? + (if s.low_open { 1 } else { 0 })
+        if s.high is .None && hi <= lo { hi = lo + width }
+    }
+    if s.high is .Some(v) {
+        hi = scaled(v, places)? - (if s.high_open { 1 } else { 0 })
+        if s.low is .None && lo >= hi { lo = hi - width }
+    }
+    set_range(mut c, lo, hi)?
+}
+
+priv fn whole_column(s: SqlColumn, n: str, rows: u64) -> Column fails { SpecError } {
+    let most: i64 = match s.type_name {
+        "tinyint" => 127,
+        "smallint" | "int2" => 32767,
+        "mediumint" => 8388607,
+        _ => GIANT,
+    }
+    let c = Column { name: s.name.clone(), kind: .Int }
+    let (lo, hi): (i64, i64) =
+        if ends_in(n, ["age"]) { (18, 90) }
+        else if ends_in(n, ["quantity", "qty"]) { (1, 10) }
+        else if ends_in(n, ["rating", "stars", "score"]) { (1, 5) }
+        else if ends_in(n, ["year"]) { (1970, 2025) }
+        else if ends_in(n, ["month"]) { (1, 12) }
+        else if ends_in(n, ["percent", "percentage"]) { (0, 100) }
+        else if ends_in(n, ["cents", "price", "amount", "total"]) { (100, 100000) }
+        else if ends_in(n, ["stock", "count", "views", "likes"]) { (0, 1000) }
+        else { (0, 9999) }
+    c.lo = lo
+    c.span = (std.num.min(hi, most) - lo).to_u64() + 1
+    narrow(mut c, s, 0)?
+    // A unique number with no bounds of its own gets as much room as it needs.
+    if s.unique && s.low is .None && s.high is .None && c.span < rows { c.span = std.num.min(rows, most.to_u64()) }
+    c
+}
+
+priv fn decimal_column(s: SqlColumn, n: str, now: i64) -> Column fails { SpecError } {
+    let exact = s.type_name is "numeric" | "decimal" | "dec"
+    let places: u64 = if exact { if s.size.len() > 1 { std.num.min(s.size[1], 6) } else if s.size.len() == 1 { 0 } else { 2 } } else { 3 }
+    let c = Column { name: s.name.clone(), kind: .Fixed, places }
+    let unit: i64 = MILLION[places].to_i64()
+    let (lo, hi): (i64, i64) =
+        if ends_in(n, ["latitude", "lat"]) { (-90, 90) }
+        else if ends_in(n, ["longitude", "lng", "lon"]) { (-180, 180) }
+        else if ends_in(n, ["rate", "ratio", "discount", "tax"]) { (0, 1) }
+        else if ends_in(n, ["rating", "score"]) { (0, 5) }
+        else if ends_in(n, ["percent", "percentage"]) { (0, 100) }
+        else if ends_in(n, ["salary"]) { (25000, 200000) }
+        else { (1, 500) }
+    c.lo = lo * unit
+    let top = hi * unit
+    if exact && !s.size.is_empty() {
+        // NUMERIC(p, s) holds p digits in all.
+        let most: i64 = 1
+        for _ in 0..std.num.min(s.size[0], 15) { most *= 10 }
+        top = std.num.min(top, most - 1)
+        c.lo = std.num.min(c.lo, top)
+    }
+    c.span = (top - c.lo).to_u64() + 1
+    narrow(mut c, s, places)?
+    let _ = now
+    c
+}
+
+priv fn text_column(s: SqlColumn, n: str, table: str, now: i64) -> Column {
+    let max: u64 = if s.size.is_empty() { if s.type_name is "char" | "character" { 1 } else { 0 } } else { s.size[0] }
+    let guess = if n is "name" | "full_name" | "display_name" { if n == "name" { guess_name(lower(table)) } else { "name" } } else { guess_text(n) }
+    if guess == "country" && max == 2 { guess = "country_code" }
+    if guess == "state" && max == 2 { guess = "state_code" }
+    if guess == "country_code" && max > 2 && s.unique { guess = "country_code" }
+    if guess.is_empty() {
+        guess = if s.unique && (max == 0 || max >= 12) { "slug" }
+            else if s.unique || (max > 0 && max < 12) { if max > 0 && max <= 6 { "code" } else if s.unique { "code" } else { "word" } }
+            else if max > 0 && max < 40 { "words" }
+            else { "sentence" }
+    }
+    let c = provider_column(s.name, guess, now)
+    c.max_len = max
+    if c.kind == .Hex && max > 0 && max < c.span { c.span = max }
+    c
+}
+
+/// Everything about a column except its foreign key.
+priv fn infer_column(s: SqlColumn, table: SqlTable, enums: Map<str, Vec<str>>, rows: u64, now: i64) -> Column fails { SpecError } {
+    let n = lower(s.name)
+    let ty = s.type_name.clone()
+    let c = Column { name: s.name.clone(), kind: .Enum }
+    if !s.choices.is_empty() {
+        c.choices = s.choices.clone()
+        c.span = c.choices.len()
+        return c
+    }
+    if enums.get_view(ty) is .Some(choices) {
+        c.choices = [x.clone() for x in choices]
+        c.span = c.choices.len()
+        return c
+    }
+    if s.is_array { return Column { name: s.name.clone(), kind: .Const, text: "{}" } }
+    let is_whole = ty.contains("int") && ty != "interval" && ty != "point" || ty.ends_with("serial")
+    if s.serial || (is_whole && s.unique && s.low is .None && s.high is .None) {
+        return Column { name: s.name.clone(), kind: .Seq, lo: 1, serial: s.serial }
+    }
+    if ty == "tinyint" && !s.size.is_empty() && s.size[0] == 1 { return Column { name: s.name.clone(), kind: .Int, span: 2 } }
+    if is_whole { return whole_column(s, n, rows)? }
+    if ty is "numeric" | "decimal" | "dec" | "real" | "float" | "double" | "double precision" | "float4" | "float8" | "money" {
+        return decimal_column(s, n, now)?
+    }
+    if ty is "bool" | "boolean" { return provider_column(s.name, "bool", now) }
+    if ty == "uuid" { return provider_column(s.name, "uuid", now) }
+    if ty == "date" { return provider_column(s.name, if ends_in(n, ["birthday", "birth_date", "birthdate", "date_of_birth", "dob"]) { "birthday" } else { "date" }, now) }
+    if ty.starts_with("timestamp") || ty == "datetime" { return provider_column(s.name, "datetime", now) }
+    if ty.starts_with("time") { return provider_column(s.name, "time", now) }
+    if ty == "year" { return provider_column(s.name, "year", now) }
+    if ty is "json" | "jsonb" { return Column { name: s.name.clone(), kind: .Const, text: "{}" } }
+    if ty is "inet" | "cidr" { return provider_column(s.name, "ipv4", now) }
+    if ty == "macaddr" { return provider_column(s.name, "mac", now) }
+    if ty.contains("char") || ty.contains("text") || ty is "" | "clob" | "string" | "name" { return text_column(s, n, table.name, now) }
+    if !s.required { return Column { name: s.name.clone(), kind: .Null } }
+    fail refuse("${table.name}.${s.name}: no data is known for the type $ty")
+}
+
+priv fn find_table(tables: Vec<SqlTable>, name: str) -> Option<u64> {
+    for i in 0..tables.len() { if tables[i].name == name { return .Some(i) } }
+    .None
+}
+
+/// Tables in an order that puts parents first. A cycle gives up a nullable foreign key, whose
+/// `parent` is cleared here and whose column is left null.
+priv fn parents_first(mut s: SqlScript, mut cut_keys: Vec<(u64, u64)>) -> Vec<u64> fails { SpecError } {
+    let order: Vec<u64> = []
+    let placed = Vec.filled<bool>(s.tables.len(), false)
+    while order.len() < s.tables.len() {
+        let before = order.len()
+        for t in 0..s.tables.len() {
+            if placed[t] { continue }
+            let ready = true
+            for c in s.tables[t].columns {
+                if c.parent.is_empty() || c.parent == s.tables[t].name { continue }
+                let .Some(parent) = find_table(s.tables, c.parent) else {
+                    fail refuse("${s.tables[t].name}.${c.name} references ${c.parent}, which the schema does not create")
+                }
+                if !placed[parent] { ready = false }
+            }
+            if ready {
+                placed[t] = true
+                order.push(t)
+            }
+        }
+        if order.len() > before { continue }
+        // Every table left waits on another: free one key that may be null.
+        let freed = false
+        for t in 0..s.tables.len() {
+            if placed[t] || freed { continue }
+            for i in 0..s.tables[t].columns.len() {
+                let parent = s.tables[t].columns[i].parent.clone()
+                if freed || parent.is_empty() || parent == s.tables[t].name || s.tables[t].columns[i].required { continue }
+                if find_table(s.tables, parent) is .Some(at) { if placed[at] { continue } }
+                s.tables[t].columns[i].parent = ""
+                cut_keys.push((t, i))
+                s.warnings.push("${s.tables[t].name}.${s.tables[t].columns[i].name} is null in every row, because it closes a cycle with $parent")
+                freed = true
+            }
+        }
+        if !freed { fail refuse("the tables reference each other in a cycle where no foreign key may be null") }
+    }
+    order
+}
+
+/// Makes a key over several columns unique as a whole.
+priv fn spread_key(mut p: Plan, t: u64, names: Vec<str>) fails { SpecError } {
+    let refs: Vec<u64> = []
+    let whole_at: Option<u64> = .None
+    for i in 0..p.tables[t].columns.len() {
+        if !names.contains(p.tables[t].columns[i].name) { continue }
+        let c: view Column = p.tables[t].columns[i]
+        if c.mode != .Free || c.kind is .Seq | .Uuid { return }
+        if c.kind == .Ref && c.parent != t { refs.push(i) }
+        else if c.kind == .Int && whole_at is .None { whole_at = .Some(i) }
+    }
+    let rows = p.tables[t].start + p.tables[t].rows
+    let table = p.tables[t].name.clone()
+    if refs.len() >= 2 {
+        let a = p.tables[p.tables[t].columns[refs[0]].parent].rows
+        let b = p.tables[p.tables[t].columns[refs[1]].parent].rows
+        if a == 0 || b == 0 || rows > a * b { fail refuse("$table: only ${a * b} different pairs exist for its key, but $rows rows need one each") }
+        let key = key_of(p.options.seed, "$table pair")
+        p.tables[t].columns[refs[0]].mode = .PairFirst { other: b, key }
+        p.tables[t].columns[refs[1]].mode = .PairSecond { first: a, key }
+        p.tables[t].columns[refs[0]].nulls_per_million = 0
+        p.tables[t].columns[refs[1]].nulls_per_million = 0
+        return
+    }
+    if refs.len() == 1 && whole_at is .Some(w) {
+        let keys = p.tables[p.tables[t].columns[refs[0]].parent].rows
+        if keys == 0 { return }
+        let lines = p.tables[t].columns[w].span
+        if (rows + keys - 1) / keys > lines { fail refuse("$table: ${p.tables[t].columns[w].name} has too few values for $rows rows") }
+        if p.tables[t].columns[w].lo == 0 { p.tables[t].columns[w].lo = 1 }
+        p.tables[t].columns[refs[0]].mode = .StripeKey
+        p.tables[t].columns[w].mode = .StripeLine { keys }
+        p.tables[t].columns[refs[0]].nulls_per_million = 0
+        return
+    }
+    p.warnings.push("$table: rows may repeat its key (${std.text.join(names, ", ")})")
+}
+
+/// A plan that fills every table `sql` creates. `counts` overrides `rows` for the tables it names.
+pub fn plan_schema(sql: str, rows: u64, counts: Vec<(str, u64)>, options: Options) -> Plan fails { SpecError } {
+    let s = parse_script(sql)?
+    if s.tables.is_empty() { fail refuse("the schema has no CREATE TABLE") }
+    for (name, _) in counts { if find_table(s.tables, name) is .None { fail refuse("--rows names $name, which the schema does not create") } }
+    let cut_keys: Vec<(u64, u64)> = []
+    let order = parents_first(mut s, mut cut_keys)?
+    let p = Plan { tables: [], options, warnings: s.warnings.clone(), database: true }
+    p.options.format = .Sql
+    for from in order {
+        let table: view SqlTable = s.tables[from]
+        let n = rows
+        for (name, count) in counts { if name == table.name { n = count } }
+        if n > 1000000000000 { fail refuse("rows stop at 1000000000000") }
+        let t = p.tables.len()
+        let made = Table { name: table.name.clone(), schema: table.schema.clone(), columns: [], rows: n, start: options.start }
+        for i in 0..table.columns.len() {
+            let col = table.columns[i].clone()
+            if col.computed { continue }
+            for key in table.keys { if key.len() == 1 && key[0] == col.name { col.unique = true } }
+            if col.always_identity { made.overriding = true }
+            let c = Column { name: col.name.clone(), kind: .Null }
+            if cut_keys.contains((from, i)) {}
+            else if col.parent.is_empty() { c = infer_column(col, table, s.enums, options.start + n, options.now)? }
+            else {
+                c.kind = .Ref
+                c.parent = t
+                if col.parent != table.name { for k in 0..p.tables.len() { if p.tables[k].name == col.parent { c.parent = k } } }
+                let target: view SqlTable = s.tables[find_table(s.tables, col.parent) ?? from]
+                let want = col.parent_column.clone()
+                if want.is_empty() {
+                    for pc in target.columns { if want.is_empty() && pc.unique && pc.required { want = pc.name.clone() } }
+                    for key in target.keys { if want.is_empty() && key.len() == 1 { want = key[0].clone() } }
+                }
+                let found = false
+                let parents = if c.parent == t { made.columns.len() } else { p.tables[c.parent].columns.len() }
+                for k in 0..parents {
+                    let pname = if c.parent == t { made.columns[k].name.clone() } else { p.tables[c.parent].columns[k].name.clone() }
+                    if pname == want {
+                        c.parent_column = k
+                        found = true
+                    }
+                }
+                if !found { fail refuse("${table.name}.${col.name} references ${col.parent}($want), which does not exist") }
+                if c.parent != t && p.tables[c.parent].rows == 0 && n > 0 {
+                    if col.required { fail refuse("${table.name}.${col.name} needs a row in ${col.parent}, which has none") }
+                    c.kind = .Null
+                }
+                // `lo` marks a self-reference whose first row may be null.
+                if c.parent == t && !col.required { c.lo = 1 }
+                if col.unique && c.kind == .Ref {
+                    c.mode = .Unique
+                    if c.parent != t && n > p.tables[c.parent].rows {
+                        fail refuse("${table.name}.${col.name} is unique, but ${col.parent} has only ${p.tables[c.parent].rows} rows for $n")
+                    }
+                }
+            }
+            if col.unique && c.kind != .Null { c.mode = .Unique }
+            if !col.required && !col.unique && !(c.kind is .Null | .Seq) { c.nulls_per_million = 100000 }
+            made.columns.push(move c)
+        }
+        p.tables.push(move made)
+        for key in table.keys { if key.len() > 1 { spread_key(mut p, t, key)? } }
+    }
+    finish_plan(mut p)?
+    p
+}
