@@ -26,8 +26,11 @@ Zane Jones,zane.jones@example.org,Birmingham,35255,A+
 Needs [Blood](https://blood-lang.org) 0.0.26 and Clang 16 or later.
 
 ```sh
+git clone https://github.com/Foosballfan/fake-blood && cd fake-blood
 blood build fake_blood_cli.main -o fake-blood
 ```
+
+Run it as `./fake-blood`, or move it onto your `PATH` to use the commands below as written.
 
 ## Use
 
