@@ -1,3 +1,5 @@
+![Fake Blood: realistic fake data, written in Blood.](assets/banner.webp)
+
 # fake-blood
 
 Realistic fake data, fast. Written in [Blood](https://github.com/anomalyco/blood).
