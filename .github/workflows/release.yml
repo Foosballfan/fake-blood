@@ -1,0 +1,103 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/actions/install-blood/**
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    strategy:
+      matrix:
+        include:
+          - { target: linux-x86_64, os: ubuntu-24.04 }
+          - { target: linux-arm64, os: ubuntu-24.04-arm }
+          - { target: macos-arm64, os: macos-15 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      BLOOD_TOOLCHAIN: local
+      NAME: fake-blood-${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: blood
+        uses: ./.github/actions/install-blood
+
+      - run: blood check
+      - run: blood test
+
+      - name: Build
+        env:
+          BLOOD_DIR: ${{ steps.blood.outputs.dir }}
+        run: |
+          mkdir "$NAME"
+          blood build fake_blood_cli.main -o "$NAME/fake-blood"
+          cp LICENSE README.md "$NAME/"
+          for notice in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt; do
+            cp "$BLOOD_DIR/$notice" "$NAME/BLOOD-$notice"
+          done
+
+      - name: Smoke run
+        run: |
+          "$NAME/fake-blood" --version
+          "$NAME/fake-blood" gen 'name, email, city, zip, blood_type' -n 3 -s 7 | tee out.csv
+          grep -qx 'Aurora Munoz,amunoz@example.com,Jacksonville,32278,O-' out.csv
+
+      - name: Run on an older Linux
+        if: runner.os == 'Linux'
+        run: docker run --rm -v "$PWD/$NAME:/app:ro" debian:12-slim /app/fake-blood email -n 1 -s 1
+
+      - name: Tag matches the version
+        if: github.ref_type == 'tag'
+        run: test "$("$NAME/fake-blood" --version)" = "fake-blood ${GITHUB_REF_NAME#v}"
+
+      - run: tar -czf "$NAME.tar.gz" "$NAME"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ env.NAME }}.tar.gz
+          if-no-files-found: error
+
+  draft:
+    name: draft release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum -- *.tar.gz | tee SHA256SUMS.txt
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.tar.gz
+
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --generate-notes --title "fake-blood ${GITHUB_REF_NAME#v}"
