@@ -43,12 +43,10 @@ jobs:
         env:
           BLOOD_DIR: ${{ steps.blood.outputs.dir }}
         run: |
-          mkdir "$NAME"
+          mkdir -p "$NAME/blood-licences"
           blood build fake_blood_cli.main -o "$NAME/fake-blood"
           cp LICENSE README.md "$NAME/"
-          for notice in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt; do
-            cp "$BLOOD_DIR/$notice" "$NAME/BLOOD-$notice"
-          done
+          cp "$BLOOD_DIR"/{LICENSE,THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} "$NAME/blood-licences/"
 
       - name: Smoke run
         run: |
@@ -100,4 +98,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --generate-notes --title "fake-blood ${GITHUB_REF_NAME#v}"
+        run: |
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); then
+            [ "$draft" = true ] || { echo "$GITHUB_REF_NAME is already published" >&2; exit 1; }
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "fake-blood ${GITHUB_REF_NAME#v}"
+          fi
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
