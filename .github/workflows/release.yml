@@ -54,7 +54,7 @@ jobs:
         run: |
           "$NAME/fake-blood" --version
           "$NAME/fake-blood" gen 'name, email, city, zip, blood_type' -n 3 -s 7 | tee out.csv
-          grep -qx 'Aurora Munoz,amunoz@example.com,Jacksonville,32278,O-' out.csv
+          grep -Fqx 'Aurora Munoz,amunoz@example.com,Jacksonville,32278,O-' out.csv
 
       - name: Run on an older Linux
         if: runner.os == 'Linux'

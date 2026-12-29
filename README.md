@@ -30,8 +30,8 @@ curl -fsSL https://github.com/Foosballfan/fake-blood/releases/latest/download/fa
 ./fake-blood-macos-arm64/fake-blood --version
 ```
 
-For Linux, use `linux-x86_64` or `linux-arm64` instead of `macos-arm64`. It needs an Intel Haswell, AMD Zen,
-AWS Graviton2 or Raspberry Pi 5 processor, or newer. Checksums are on the
+For Linux, use `linux-x86_64` or `linux-arm64` instead of `macos-arm64`. It needs glibc (tested on Debian 12, not
+Alpine) and an Intel Haswell, AMD Zen, AWS Graviton2 or Raspberry Pi 5 processor, or newer. Checksums are on the
 [releases page](https://github.com/Foosballfan/fake-blood/releases).
 
 Or build it yourself. That needs [Blood](https://blood-lang.org) 0.0.26 and Clang 16 or later.
