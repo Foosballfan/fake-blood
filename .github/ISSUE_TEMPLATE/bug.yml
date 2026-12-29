@@ -1,0 +1,50 @@
+name: Bug
+description: Something gives the wrong result or fails
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Do not paste real personal data or private schemas. Cut the problem down to a made-up example.
+        Report vulnerabilities privately, not here.
+  - type: textarea
+    id: command
+    attributes:
+      label: Command or code
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: seed
+    attributes:
+      label: Seed
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected output
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual output
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: fake-blood version or commit
+    validations:
+      required: true
+  - type: input
+    id: blood
+    attributes:
+      label: Blood version
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+    validations:
+      required: true

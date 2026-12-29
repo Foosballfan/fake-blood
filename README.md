@@ -101,4 +101,8 @@ recomputing the parent's key instead of remembering it. [SPEC.md](SPEC.md) has t
 blood check && blood test
 ```
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+
 [MIT](LICENSE).
