@@ -1,4 +1,4 @@
-// The library. It asks for nothing: no files, clock, randomness or threads.
+/// Realistic fake data for tests and databases: names, addresses, dates and rows from a schema. Asks for no permissions.
 Package {
     name: "fake_blood"
     version: "0.1.0"
