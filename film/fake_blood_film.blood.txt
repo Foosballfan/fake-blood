@@ -36,8 +36,8 @@ priv const CUES: [Cue; 25] = [
     Cue { file: "node", at: 27.3 }, Cue { file: "python", at: 29.3 }, Cue { file: "schema", at: 32.7 },
     Cue { file: "order", at: 35.7 }, Cue { file: "thread", at: 38.2 }, Cue { file: "loose", at: 40.5 },
     Cue { file: "find", at: 42.95 }, Cue { file: "seed", at: 45.15 }, Cue { file: "whose", at: 49.35 },
-    Cue { file: "nobody", at: 51.75 }, Cue { file: "title", at: 53.55 }, Cue { file: "tag", at: 55.6 },
-    Cue { file: "harm", at: 59.3 },
+    Cue { file: "nobody", at: 51.75 }, Cue { file: "title", at: 53.55 }, Cue { file: "tag", at: 55.5 },
+    Cue { file: "harm", at: 59.45 },
 ]
 
 pub struct Wide { text: str, em: f32 }
@@ -265,7 +265,7 @@ priv fn crowd(f: Film, t: f32, mut stage: bloodshot.Stage, mut v: ui.View<bloods
         let out = 1.0 - ramp(t, CROWD + 0.15, 0.35)
         stage.layer_begin(v, bloodshot.gpu.LayerTransform { rotate_deg: -11.0, opacity: hit.opacity * out, ..hit })
         block(mut v, "frame", 312.0, 196.0, 336.0, 148.0, 8.0, ui.Color { a: 0.0, ..HOT }, HOT, 7.0)
-        center(f, mut v, mut stage, "fake", "FAKE", 480.0, 158.0, 150.0, HOT)
+        center(f, mut v, mut stage, "fake", "FAKE", 480.0, 185.0, 132.0, HOT)
         glow(mut stage, v, 2.0)
     }
     if t >= 18.4 && t < 20.75 {
@@ -438,7 +438,7 @@ priv fn board(f: Film, t: f32, mut stage: bloodshot.Stage, mut v: ui.View<bloods
         stage.layer_begin(v, bloodshot.gpu.LayerTransform { rotate_deg: -5.0, ..hit })
         let half = em(f, "0 VIOLATIONS") * 49.0 + 26.0
         block(mut v, "frame", 480.0 - half, 170.0, half * 2.0, 124.0, 8.0, ui.Color { a: 0.90, ..PAPER }, HOT, 6.0)
-        center(f, mut v, mut stage, "none", "0 VIOLATIONS", 480.0, 160.0, 98.0, HOT)
+        center(f, mut v, mut stage, "none", "0 VIOLATIONS", 480.0, 168.5, 98.0, HOT)
         glow(mut stage, v, 1.6)
     }
 }

@@ -19,6 +19,7 @@ Install Noto Serif Display and JetBrains Mono at the paths near the end of the f
 `--no-verify` is needed because the checker counts the film's off-frame cards and hard cuts as faults.
 
 - The narrator is synthetic: Kokoro 1.0's `bm_george` voice (Apache-2.0), run with sherpa-onnx.
+  Stress is marked by hand per line, then pitch and timing are adjusted with Praat.
 - Olivia Powell is `fake-blood gen 'name,city,state,zip,blood_type,email' -n 1 -s 344`.
 - The vials fill in real time from the one-thread results in `../bench/README.md`.
 - The five tables on the board were filled with 20,000 rows each and loaded into Postgres 16.
