@@ -2,6 +2,8 @@
 
 # fake-blood
 
+[![BloodPkg](https://bloodpkg.org/badge/foosballfan/fake-blood.svg)](https://bloodpkg.org/pkg/foosballfan/fake-blood/)
+
 Realistic fake data, fast. Written in [Blood](https://github.com/anomalyco/blood).
 
 ```console
